@@ -103,15 +103,15 @@ export function createPeopleFeature({ state, actions }) {
   function analysisBar() {
     if (!personId) return "";
     const options = analysisSessions.map((session) =>
-      `<option value="${escHtml(session.id)}"${session.id === analysisId ? " selected" : ""}>${escHtml(session.title || "分析")}</option>`).join("");
+      `<option value="${escHtml(session.id)}"${session.id === analysisId ? " selected" : ""}>${escHtml(session.title || "新对话")}</option>`).join("");
     const last = detail?.person?.lastOrganize;
     const statusClass = last?.status === "failed" ? " people-organize-status-failed" : "";
     return `<div class="people-sessions">
       <select id="people-session"${options ? "" : " disabled"}>${options}</select>
-      <button type="button" id="people-session-new">新分析</button>
-      <button type="button" id="people-session-delete">删除这条分析</button>
+      <button type="button" id="people-session-new">新建对话</button>
+      <button type="button" id="people-session-delete">删除这条对话</button>
       <span class="people-auto-organize">
-        <label title="发消息后自动更新历史简报和当前判断；不会改档案">
+        <label title="发消息后自动更新摘要和当前判断；不会改档案">
           <input type="checkbox" id="people-auto-organize"${autoOrganize ? " checked" : ""}>
           自动整理
         </label>
@@ -184,7 +184,7 @@ export function createPeopleFeature({ state, actions }) {
       if (!analysisSessions.length) {
         const created = await requestJson(`/api/people/${personId}/sessions`, jsonRequest("POST", {}));
         if (!created.response.ok || !created.data.session) {
-          actions.showError?.(created.data.error || "分析会话建立失败");
+          actions.showError?.(created.data.error || "对话建立失败");
           return;
         }
         analysisSessions = [created.data.session];
@@ -199,7 +199,7 @@ export function createPeopleFeature({ state, actions }) {
     if (!personId) return;
     const { response, data } = await requestJson(`/api/people/${personId}/sessions`, jsonRequest("POST", {}));
     if (!response.ok || !data.session) {
-      actions.showError?.(data.error || "新建分析失败");
+      actions.showError?.(data.error || "新建对话失败");
       return;
     }
     analysisId = data.session.id;
@@ -224,7 +224,7 @@ export function createPeopleFeature({ state, actions }) {
    * 后台整理还在跑时，界面手里是旧数据；隔一会儿再拉一次，拉到了就停。
    *
    * 只更新状态那一行，不整页重绘：原文面板里有正在写的输入框，
-   * 每 1.5 秒重建一次会把用户打的字清掉。历史简报面板没有输入，可以重绘。
+   * 每 1.5 秒重建一次会把用户打的字清掉。摘要面板没有输入，可以重绘。
    */
   let organizePollTimer = 0;
 
@@ -318,17 +318,17 @@ export function createPeopleFeature({ state, actions }) {
       stage.innerHTML = `
         <div class="people-panes">
           <button type="button" data-pane="raw">原文</button>
-          <button type="button" data-pane="digest" class="active">历史简报</button>
+          <button type="button" data-pane="digest" class="active">摘要</button>
           <button type="button" data-pane="profile">档案</button>
         </div>
         ${analysisBar()}
-        ${pending ? `<p>还有原文没写入历史简报</p>` : ""}
-        <article class="people-doc">${escHtml(detail?.digest || "还没有历史简报")}</article>`;
+        ${pending ? `<p>还有原文没写入摘要</p>` : ""}
+        <article class="people-doc">${escHtml(detail?.digest || "还没有摘要")}</article>`;
     } else if (pane === "profile") {
       stage.innerHTML = `
         <div class="people-panes">
           <button type="button" data-pane="raw">原文</button>
-          <button type="button" data-pane="digest">历史简报</button>
+          <button type="button" data-pane="digest">摘要</button>
           <button type="button" data-pane="profile" class="active">档案</button>
         </div>
         ${analysisBar()}
@@ -340,7 +340,7 @@ export function createPeopleFeature({ state, actions }) {
         <div class="people-panes">
           <strong>${escHtml(name)}</strong>
           <button type="button" data-pane="raw" class="active">原文</button>
-          <button type="button" data-pane="digest">历史简报</button>
+          <button type="button" data-pane="digest">摘要</button>
           <button type="button" data-pane="profile">档案</button>
         </div>
         ${analysisBar()}

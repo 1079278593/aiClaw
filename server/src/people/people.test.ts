@@ -123,7 +123,7 @@ describe("people", () => {
     expect(parseRecognition('{"error":"group"}')).toEqual({ error: "group" });
     expect(parseRecognition('{"lines":[{"speaker":"me","text":"在"}]}')).toEqual({ lines: [{ speaker: "me", text: "在" }] });
     const suffix = buildPersonContextSuffix({ id: "abc123", profile: "档案" });
-    expect(suffix).toContain("历史简报路径：people/abc123/digest.md");
+    expect(suffix).toContain("摘要路径：people/abc123/digest.md");
     expect(suffix).not.toContain("不一定与当前对话直接相关");
   });
 
@@ -147,7 +147,7 @@ describe("people", () => {
     // 整篇注入，而不是给路径。
     const suffix = buildPersonContextSuffix({ id: person.id, profile: record.profile, current: record.current });
     expect(suffix).toContain("先别追问搬家的事。");
-    expect(suffix).toContain("当前判断与历史简报不一致时，以当前判断为准。");
+    expect(suffix).toContain("当前判断与摘要不一致时，以当前判断为准。");
   });
 
   it("refuses a current.md over the limit and keeps the previous one", async () => {

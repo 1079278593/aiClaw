@@ -757,7 +757,7 @@ describe("server", () => {
     expect(analysisRes.status).toBe(201);
     const analysis = (await analysisRes.json() as { session: { id: string; personId?: string; title: string } }).session;
     expect(analysis.personId).toBe(person.id);
-    expect(analysis.title).toBe("分析");
+    expect(analysis.title).toBe("新对话");
 
     const list = await (await fetch(`http://127.0.0.1:${port}/api/sessions`)).json() as {
       sessions: Array<{ id: string }>;

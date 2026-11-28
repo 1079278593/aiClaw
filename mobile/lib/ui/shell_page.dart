@@ -368,7 +368,24 @@ class _ShellPageState extends State<ShellPage> {
       builder: (context, _) {
         final id = widget.controller.machine.currentSessionId;
         if (id == null) {
-          if (consult != null) return const Center(child: Text('正在打开分析'));
+          // 宽屏右栏是这个人的对话位：还没有对话时给出新建入口，
+          // 不再自动建一条（那样一选人就多一份空会话）。
+          if (consult != null) {
+            return Center(
+              child: FilledButton(
+                onPressed: () async {
+                  try {
+                    final created = await widget.controller.createPersonSession(consult.personId);
+                    if (created.id.isEmpty) return;
+                    widget.controller.adoptPersonSession(created.id);
+                  } on ApiException catch (error) {
+                    if (error.unauthorized) return;
+                  }
+                },
+                child: const Text('新建对话'),
+              ),
+            );
+          }
           return Center(
             child: FilledButton(
               onPressed: () async {

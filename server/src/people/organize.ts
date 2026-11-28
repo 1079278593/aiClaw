@@ -14,13 +14,13 @@ export const ORGANIZE_USER_TEXT = "整理目前新增的内容。";
  */
 const NOTHING_TO_WRITE = new Set(["无", "（无）", "(无)", "没有", "（没有）"]);
 
-const ORGANIZE_INSTRUCTIONS = `已有历史简报在下面。这次只附上次整理末尾之后的原文。每条带 speaker 或 kind：speaker=me 是用户自己，speaker=them 是对方，kind=note 是用户写下的自述。
+const ORGANIZE_INSTRUCTIONS = `已有摘要在下面。这次只附上次整理末尾之后的原文。每条带 speaker 或 kind：speaker=me 是用户自己，speaker=them 是对方，kind=note 是用户写下的自述。
 
-根据下面这次的原文，写历史简报。
+根据下面这次的原文，写摘要。
 保留重要信息，表达中心意思。废话和没有实质内容的不收录。改变了经过的短句要留下。
 只写原文里有的，不补充原文没有的内容。人名和数字用原文里的词。
 标明属于自己或对方的，仍属于这一方。自述不要写成某一方说的话。
-已有历史简报不要重写。这次只写新增的一段，接在后面。
+已有摘要不要重写。这次只写新增的一段，接在后面。
 
 若档案需要按这次原文修改，在简报正文之后以 <<<档案>>> 开头，给出完整档案。不需要改就不要写档案。
 不要修改 entries.jsonl。`;
@@ -35,11 +35,11 @@ export const AUTO_ORGANIZE_INSTRUCTIONS_MARKER = "这次做两件事";
  * 1. **不许写档案**——自动跑的时候没人看，档案被改错无从发现（plan §4「档案」）。
  * 2. 多一段**当前判断**，整篇替换而不是追加。
  */
-export const AUTO_ORGANIZE_INSTRUCTIONS = `已有历史简报和当前判断在下面。这次只附上次整理末尾之后的原文。每条带 speaker 或 kind：speaker=me 是用户自己，speaker=them 是对方，kind=note 是用户写下的自述。
+export const AUTO_ORGANIZE_INSTRUCTIONS = `已有摘要和当前判断在下面。这次只附上次整理末尾之后的原文。每条带 speaker 或 kind：speaker=me 是用户自己，speaker=them 是对方，kind=note 是用户写下的自述。
 
 这次做两件事。
 
-一、历史简报：只写新增的一段，接在已有简报后面。已有段落不要重写。
+一、摘要：只写新增的一段，接在已有摘要后面。已有段落不要重写。
 保留重要信息，表达中心意思。废话和没有实质内容的不收录。改变了经过的短句要留下。
 只写原文里有的，不补充原文没有的内容。人名和数字用原文里的词。
 标明属于自己或对方的，仍属于这一方。自述不要写成某一方说的话。
@@ -203,7 +203,7 @@ export function buildOrganizeMaterials(
   return [
     ORGANIZE_INSTRUCTIONS,
     "",
-    "已有历史简报：",
+    "已有摘要：",
     digest.trim() || "（空）",
     "",
     "现有档案：",
@@ -226,7 +226,7 @@ export function buildAutoOrganizeMaterials(
   return [
     AUTO_ORGANIZE_INSTRUCTIONS,
     "",
-    "已有历史简报：",
+    "已有摘要：",
     digest.trim() || "（空）",
     "",
     "现有当前判断：",

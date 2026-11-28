@@ -149,9 +149,9 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 
 `POST /api/usage/flush` 无 body，成功后重新请求上面两个接口。
 
-## 7. 人物、原文、历史简报与档案
+## 7. 人物、原文、摘要与档案
 
-行为见 [capture.md](capture.md)。没有图片落盘接口。`profile.md` 手改用 `PUT /api/documents/content`，且必须保留全部标题；保存时把称呼、昵称、简称写回 `meta.json`。`digest.md` 只有历史简报成功时由服务端写入。
+行为见 [capture.md](capture.md)。没有图片落盘接口。`profile.md` 手改用 `PUT /api/documents/content`，且必须保留全部标题；保存时把称呼、昵称、简称写回 `meta.json`。`digest.md` 只有摘要成功时由服务端写入。
 
 人：
 
@@ -173,7 +173,7 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 
 `GET /api/people?sort=recent` 按 `updatedAt` 从新到旧。`sort=name` 按称呼排序。返回 `{ people: [ person ] }`。`preview` 是原文最后一条文字，最多 80 字；没有原文时为「空」。
 
-`GET /api/people/:id` 返回 `{ person, profile, digest, current, organizing }`。`digest` 是历史简报全文；`current` 是当前判断全文（`current.md`，只有版本头时表示还没写出过）。人物页发消息后自动整理会把简报追加一段、把 `current` 整篇换掉，档案（`profile`）不动。
+`GET /api/people/:id` 返回 `{ person, profile, digest, current, organizing }`。`digest` 是摘要全文；`current` 是当前判断全文（`current.md`，只有版本头时表示还没写出过）。人物页发消息后自动整理会把简报追加一段、把 `current` 整篇换掉，档案（`profile`）不动。
 
 `organizing` 是布尔值：为 `true` 表示后台自动整理此刻正在跑。这时 `digest` 与 `current` 都是**上一次**的版本，客户端应当显示「整理中」而不是「没变就是坏了」，隔一会儿再拉一次。
 
@@ -195,7 +195,7 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 
 `PATCH /api/people/:id` 的 body 是 `{ name?, nicknames?, shortNames? }`。新称呼、昵称或简称与别人冲突时 400，`error` 为「已经有这个人」。
 
-`DELETE /api/people/:id` 成功 `{ ok: true }`。目录不存在时 404，`error` 为「文件不存在或已被删除」。不删除咨询用的会话。
+`DELETE /api/people/:id` 成功 `{ ok: true }`。目录不存在时 404，`error` 为「文件不存在或已被删除」。不删除对话用的会话。
 
 追加文字 `POST /api/people/:id/entries`，JSON body：
 
@@ -209,9 +209,9 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 
 识别 `POST /api/people/:id/recognize`，`multipart/form-data`：`images` 可重复，另有 `provider`、`model`。不写 `chatMessage`。当前模型不是视觉模型时 400，`error` 为「请切换到视觉模型后再识别」，不产生条目。群聊或左侧有两个及以上的人时，这一张失败，`error` 为「这是群聊，不能放进个人对话」。其它失败为「识别失败」。成功的句子只含双方说过的话，按从上到下排列，`speaker` 为 `me` 或 `them`。时间、系统灰字和撤回不产生条目。服务端不保存图片字节。
 
-整理由咨询输入框的「整理」按钮发起，走一轮 `chatMessage`，`captureJob` 为 `organize`，用户可见内容为「整理目前新增的内容。」材料由服务端附在给模型的说明里，不另开隐藏任务。成功后服务端把回复里 `<<<档案>>>` 之前的正文追加进 `digest.md`，并把 `organizedAt` 写成这次最后一条原文的 `at`。该标记之后栏目齐全时写成 `profile.md`。标记之后的文字不进入气泡，也不进入会话记录。失败时两个文件都不改，`organizedAt` 也不动。
+整理由对话输入框的「整理」按钮发起，走一轮 `chatMessage`，`captureJob` 为 `organize`，用户可见内容为「整理目前新增的内容。」材料由服务端附在给模型的说明里，不另开隐藏任务。成功后服务端把回复里 `<<<档案>>>` 之前的正文追加进 `digest.md`，并把 `organizedAt` 写成这次最后一条原文的 `at`。该标记之后栏目齐全时写成 `profile.md`。标记之后的文字不进入气泡，也不进入会话记录。失败时两个文件都不改，`organizedAt` 也不动。
 
-自动整理：普通咨询发消息（不带 `captureJob`）成功后，服务端在 `chatEnd` 推送之后自己再调一次模型（`config.compaction` 那套），不需要客户端参与，也不阻塞这一轮的回复。它只追加 `digest.md` 一段、整篇替换 `current.md`；`profile.md` 不动，回复里就算带了 `<<<档案>>>` 也丢弃。`current.md` 超过 1500 字这次不替换（简报照常追加）。原文没有实质内容、或模型回「无」时，两个文件与 `organizedAt` 都不动。手动整理在跑时这一轮自动整理让路。开关见 `PUT /api/app-state/auto-organize`。
+自动整理：普通对话发消息（不带 `captureJob`）成功后，服务端在 `chatEnd` 推送之后自己再调一次模型（`config.compaction` 那套），不需要客户端参与，也不阻塞这一轮的回复。它只追加 `digest.md` 一段、整篇替换 `current.md`；`profile.md` 不动，回复里就算带了 `<<<档案>>>` 也丢弃。`current.md` 超过 1500 字这次不替换（简报照常追加）。原文没有实质内容、或模型回「无」时，两个文件与 `organizedAt` 都不动。手动整理在跑时这一轮自动整理让路。开关见 `PUT /api/app-state/auto-organize`。
 
 自动整理的并发与失败处理：
 
@@ -230,9 +230,9 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 | 字段 | 说明 |
 |---|---|
 | `threadPath` | `people/<id>`。必须是已有的人，否则拒绝。有此字段时改附 [capture.md](capture.md) 第 10 节的系统提示 |
-| `captureJob` | 只有「整理」按钮带 `organize`。省略时是普通咨询，完成了也不写 `profile.md` 和 `digest.md` |
+| `captureJob` | 只有「整理」按钮带 `organize`。省略时是普通对话，完成了也不写 `profile.md` 和 `digest.md` |
 
-正在看原文或历史简报时，`previewPath` 分别为 `people/<id>/entries.jsonl`、`people/<id>/digest.md`。选中文字时再带 `selectedPreviewText`。没打开这两份、只是选中了人，不设置 `previewPath`。
+正在看原文或摘要时，`previewPath` 分别为 `people/<id>/entries.jsonl`、`people/<id>/digest.md`。选中文字时再带 `selectedPreviewText`。没打开这两份、只是选中了人，不设置 `previewPath`。
 
 ## 8. 心得 reflections
 

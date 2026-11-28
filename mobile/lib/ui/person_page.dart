@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,7 +10,12 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import 'chat_page.dart';
+import 'person_chat_list.dart';
 
+/// 人物页的四块。
+///
+/// 页签按「原文 → 经过摘要 → 档案 → 对话」的顺序排：前三个是这个人的资料，
+/// 最后一个是带着这些资料去问。原来叫「历史简报」和「咨询」，名字对不上内容。
 enum PersonPane { raw, digest, profile, consult }
 
 class PersonPage extends StatefulWidget {
@@ -95,6 +99,8 @@ class _PersonPageState extends State<PersonPage>
   var _name = '';
   var _profile = '';
   var _digest = '';
+  /// `current.md` 的正文。它每轮都注入进模型，也该让人看得见。
+  var _current = '';
   String? _organizedAt;
   var _entries = <_RawEntry>[];
   var _hasMore = false;
@@ -110,14 +116,13 @@ class _PersonPageState extends State<PersonPage>
   String? _selectedPath;
   var _organizePending = false;
   var _wasStreaming = false;
-  // 后台整理是否在跑（服务端 `organizing`）。跑着时简报与当前判断都是旧的。
+  // 后台整理是否在跑（服务端 `organizing`）。跑着时摘要与当前判断都是旧的。
   var _organizing = false;
   // 上次整理的结局，来自 `person.lastOrganize`。
   Map<String, Object?>? _lastOrganize;
   Timer? _organizePoll;
-  var _analysisTicket = 0;
-  String? _analysisId;
-  List<SessionSummary> _analyses = [];
+  String? _chatId;
+  List<SessionSummary> _chats = [];
 
   PersonDraft get _draft => widget.controller.draftForPerson(widget.personId);
 
@@ -134,12 +139,13 @@ class _PersonPageState extends State<PersonPage>
     _input.addListener(_rememberDraft);
     widget.controller.addListener(_onController);
     _load();
-    _loadAnalysis();
+    // 只列出这个人已有的对话，不再顺手建一条：以前一进页面就出现「分析」，
+    // 人还没问过就先多一份空会话。新建放到滑出的列表里。
+    _loadChats();
   }
 
   @override
   void dispose() {
-    _analysisTicket++;
     _closed = true;
     _organizePoll?.cancel();
     widget.controller.leavePersonChat();
@@ -196,12 +202,13 @@ class _PersonPageState extends State<PersonPage>
         _organizing = detail['organizing'] == true;
         _profile = '${detail['profile'] ?? ''}';
         _digest = '${detail['digest'] ?? ''}';
+        _current = '${detail['current'] ?? ''}';
         if (_profileEditor.text != _profile) _profileEditor.text = _profile;
         _entries = _readEntries(page['entries']);
         _hasMore = page['hasMore'] == true;
         _error = null;
       });
-      // 后台整理才刚开始：此刻简报与当前判断都是旧的，过一会儿再拉一次。
+      // 后台整理才刚开始：此刻摘要与当前判断都是旧的，过一会儿再拉一次。
       if (_organizing) _scheduleOrganizePoll();
       _publish();
     } on ApiException catch (error) {
@@ -241,7 +248,7 @@ class _PersonPageState extends State<PersonPage>
 
   bool get _organizeFailed => _lastOrganize?['status'] == 'failed';
 
-  /// 后台整理是 `chatEnd` 之后才跑的，这一轮拉到的简报和当前判断仍是旧的。
+  /// 后台整理是 `chatEnd` 之后才跑的，这一轮拉到的摘要和当前判断仍是旧的。
   /// 隔 1.5 秒再拉一次，服务端说跑完了就停。
   void _scheduleOrganizePoll() {
     _organizePoll?.cancel();
@@ -598,216 +605,212 @@ class _PersonPageState extends State<PersonPage>
 
   void _setPane(PersonPane pane) {
     setState(() => _pane = pane);
+    // 切到对话页不自动建会话：没有对话时显示空态和「新建对话」，
+    // 新建这件事只发生在滑出的列表或那个空态按钮上。
+    if (pane == PersonPane.consult && _chatId != null) {
+      widget.controller.adoptPersonSession(_chatId!);
+    }
     _publish();
   }
 
-  Future<void> _loadAnalysis() async {
-    final ticket = ++_analysisTicket;
+  Future<void> _loadChats() async {
     try {
-      var list = await widget.controller.personSessions(widget.personId);
-      if (_closed || !mounted || ticket != _analysisTicket) return;
-      if (list.isEmpty) {
-        final created = await widget.controller.createPersonSession(widget.personId);
-        if (created.id.isEmpty || _closed || !mounted || ticket != _analysisTicket) return;
-        list = [created];
-      }
-      if (_closed || !mounted || ticket != _analysisTicket) return;
-      final current = list.any((session) => session.id == _analysisId) ? _analysisId! : list.first.id;
+      final list = await widget.controller.personSessions(widget.personId);
+      if (!mounted || _closed) return;
+      list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       setState(() {
-        _analyses = list;
-        _analysisId = current;
+        _chats = list;
+        if (_chatId == null || !list.any((session) => session.id == _chatId)) {
+          _chatId = list.isEmpty ? null : list.first.id;
+        }
       });
-      widget.controller.adoptPersonSession(current);
+      // 已有对话就顺手切过去：宽屏 iPad 右侧那一栏靠当前会话渲染。
+      // 没有对话就不再自动建一条，等真的点开「对话」页签再说。
+      if (_chatId != null) widget.controller.adoptPersonSession(_chatId!);
     } on ApiException catch (error) {
-      if (!mounted || ticket != _analysisTicket) return;
+      if (!mounted) return;
       setState(() => _error = error.message);
     }
   }
 
-  Future<void> _newAnalysis() async {
-    final created = await widget.controller.createPersonSession(widget.personId);
-    if (!mounted || created.id.isEmpty) return;
-    setState(() {
-      _analyses = [created, ..._analyses.where((session) => session.id != created.id)];
-      _analysisId = created.id;
-    });
-    widget.controller.adoptPersonSession(created.id);
-  }
-
-  Future<void> _deleteAnalysis() async {
-    final id = _analysisId;
-    if (id == null || id.isEmpty) return;
+  /// 切到对话页时才需要一份会话；没有就现在建。
+  Future<void> _ensureChat() async {
+    if (_chatId != null) {
+      widget.controller.adoptPersonSession(_chatId!);
+      return;
+    }
     try {
-      await widget.controller.deleteSession(id);
+      final created = await widget.controller.createPersonSession(widget.personId);
+      if (!mounted || created.id.isEmpty) return;
+      setState(() {
+        _chats = [created, ..._chats.where((session) => session.id != created.id)];
+        _chatId = created.id;
+      });
+      widget.controller.adoptPersonSession(created.id);
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
-      return;
+      setState(() => _error = error.message);
     }
-    if (!mounted) return;
-    _analysisId = null;
-    await _loadAnalysis();
   }
 
-  Future<void> _ensureSession() async {
-    if (_analysisId == null) {
-      await _loadAnalysis();
+  void _selectChat(String id) {
+    if (id.isEmpty) {
+      setState(() => _chatId = null);
       return;
     }
-    widget.controller.adoptPersonSession(_analysisId!);
+    setState(() => _chatId = id);
+    widget.controller.adoptPersonSession(id);
+    Navigator.of(context).maybePop();
   }
 
-  Widget _analysisBar() {
-    if (_analyses.isEmpty) return const SizedBox.shrink();
-    final selected = _analyses.any((session) => session.id == _analysisId) ? _analysisId : null;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButton<String>(
-                  isExpanded: true,
-                  value: selected,
-                  items: [
-                    for (final session in _analyses)
-                      DropdownMenuItem(
-                        value: session.id,
-                        child: Text(session.title.isEmpty ? '分析' : session.title, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (id) {
-                    if (id == null) return;
-                    setState(() => _analysisId = id);
-                    widget.controller.adoptPersonSession(id);
-                  },
-                ),
-              ),
-              TextButton(onPressed: _newAnalysis, child: const Text('新分析')),
-              TextButton(onPressed: _deleteAnalysis, child: const Text('删除')),
-            ],
-          ),
-          // 自动整理开关：发消息后自动追加简报、整篇替换当前判断，不改档案。
-          // 单独一行，避免窄屏上把上面的会话选择器挤成省略号。
-          Row(
-            children: [
-              const Flexible(
-                child: Text(
-                  '自动整理',
-                  style: TextStyle(fontSize: 12),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Text(
-                widget.controller.autoOrganize ? '开' : '关',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              Switch.adaptive(
-                value: widget.controller.autoOrganize,
-                onChanged: (value) async {
-                  await widget.controller.setAutoOrganize(value);
-                  if (!mounted) return;
-                  setState(() {});
-                },
-              ),
-              // 后台整理的结局。自动整理在回复之后才跑，光看简报有没有变分不清
-              // 「还在跑」「跳过了」和「失败了」，所以留一行字。
-              Expanded(
-                child: Text(
-                  _organizeStatusText(),
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: _organizeFailed
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).textTheme.bodySmall?.color,
+  /// 手机端从右侧滑出 3/4 宽。列表里有新建、切换、改名、删除和自动整理开关，
+  /// 人物页顶栏因此不再需要「分析」那一排按钮。
+  Future<void> _openChatList() async {
+    final width = MediaQuery.sizeOf(context).width;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '对话列表',
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (context, _, _) {
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: SizedBox(
+              width: width * 0.75,
+              height: double.infinity,
+              child: SafeArea(
+                left: false,
+                child: PersonChatList(
+                  controller: widget.controller,
+                  personId: widget.personId,
+                  currentId: _chatId,
+                  onSelect: _selectChat,
+                  footer: AutoOrganizeTile(
+                    controller: widget.controller,
+                    statusText: _organizeStatusText(),
+                    failed: _organizeFailed,
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-        ],
-      ),
+        );
+      },
+      transitionBuilder: (context, animation, _, child) {
+        final curve = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(curve),
+          child: child,
+        );
+      },
+    );
+    if (!mounted) return;
+    await _loadChats();
+  }
+
+  /// 对话页顶部的会话名与滑出入口。没有会话时只显示「新建对话」。
+  Widget _chatHeader() {
+    var title = '';
+    for (final session in _chats) {
+      if (session.id == _chatId) {
+        title = session.title;
+        break;
+      }
+    }
+    return Row(
+      children: [
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            title.isEmpty ? '对话' : title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
+        if (_chatId != null)
+          TextButton.icon(
+            onPressed: _openChatList,
+            icon: const Icon(Icons.list, size: 18),
+            label: const Text('列表'),
+          )
+        else
+          TextButton(onPressed: _ensureChat, child: const Text('新建对话')),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final content = _error != null ? Center(child: Text(_error!)) : _body();
-    final body = Column(
-      children: [
-        _analysisBar(),
-        Expanded(child: content),
-      ],
-    );
     if (widget.embedded) {
       return Column(
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                TextButton(
-                  onPressed: () => _setPane(PersonPane.raw),
-                  child: const Text('原文'),
-                ),
-                TextButton(
-                  onPressed: () => _setPane(PersonPane.digest),
-                  child: const Text('历史简报'),
-                ),
-                TextButton(
-                  onPressed: () => _setPane(PersonPane.profile),
-                  child: const Text('档案'),
-                ),
-                if (widget.includeConsult)
-                  TextButton(
-                    onPressed: () async {
-                      await _ensureSession();
-                      if (!mounted) return;
-                      _setPane(PersonPane.consult);
-                    },
-                    child: const Text('咨询'),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(child: body),
+          _paneBar(),
+          Expanded(child: content),
         ],
       );
     }
     return Scaffold(
       appBar: AppBar(
         title: GestureDetector(onTap: _rename, child: Text(_name)),
-        actions: [
-          TextButton(
-            onPressed: () => setState(() {
-              _pane = PersonPane.digest;
-              _publish();
-            }),
-            child: const Text('历史简报'),
-          ),
-          TextButton(
-            onPressed: () => setState(() {
-              _pane = PersonPane.profile;
-              _publish();
-            }),
-            child: const Text('档案'),
-          ),
-          TextButton(
-            onPressed: () async {
-              await _ensureSession();
-              if (!mounted) return;
-              setState(() => _pane = PersonPane.consult);
-              _publish();
-            },
-            child: const Text('咨询'),
-          ),
-        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(48),
+          child: _paneBar(),
+        ),
       ),
-      body: body,
+      body: _body(),
+    );
+  }
+
+  /// 四个页签常驻。以前只有「阶段摘要 / 档案 / 对话」三个按钮，进了档案或对话就回不到原文，
+  /// 也没有选中态，看不出自己在哪一页。
+  Widget _paneBar() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final panes = <(PersonPane, String)>[
+          (PersonPane.raw, '原文'),
+          (PersonPane.digest, '摘要'),
+          (PersonPane.profile, '档案'),
+          if (widget.includeConsult || !widget.embedded) (PersonPane.consult, '对话'),
+        ];
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: Row(
+              children: [
+                for (final (pane, label) in panes)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: _paneChip(pane, label),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _paneChip(PersonPane pane, String label) {
+    final selected = _pane == pane;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => _setPane(pane),
+        labelStyle: TextStyle(
+          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+        ),
+      ),
     );
   }
 
@@ -994,16 +997,58 @@ class _PersonPageState extends State<PersonPage>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (_canOrganize) const Text('还有原文没写入历史简报'),
-        if (widget.embedded)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => setState(() {
-                _pane = PersonPane.raw;
-                _publish();
-              }),
-              child: const Text('原文'),
+        // 当前判断每轮都整篇注入模型，却一直看不见。放在摘要页顶部，
+        // 可以核对「模型现在按什么标准在回这个人」。
+        if (_current.trim().isNotEmpty) ...[
+          Card(
+            margin: const EdgeInsets.only(bottom: 16),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.psychology_outlined, size: 18),
+                      const SizedBox(width: 6),
+                      Text(
+                        '当前判断',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const Spacer(),
+                      if (_organizing)
+                        Text(
+                          '整理中…',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SelectionArea(child: MarkdownBody(data: _current)),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (_canOrganize)
+          Card(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: ListTile(
+              leading: const Icon(Icons.auto_awesome_outlined),
+              title: const Text('还有原文没写进摘要'),
+              subtitle: const Text('整理之后，摘要末尾会多出一段。'),
+              trailing: TextButton(
+                onPressed: () {
+                  _setPane(PersonPane.consult);
+                  _organizePending = true;
+                  widget.controller.sendChat(
+                    '',
+                    person: _currentConsult(),
+                    organize: true,
+                  );
+                },
+                child: const Text('整理'),
+              ),
             ),
           ),
         SelectionArea(
@@ -1014,7 +1059,7 @@ class _PersonPageState extends State<PersonPage>
             _selectedPath = 'people/${widget.personId}/digest.md';
             _publish();
           },
-          child: MarkdownBody(data: _digest.isEmpty ? '还没有历史简报' : _digest),
+          child: MarkdownBody(data: _digest.isEmpty ? '还没有摘要' : _digest),
         ),
       ],
     );
@@ -1045,12 +1090,29 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Widget _consultPane() {
-    final sessionId = _analysisId ?? widget.controller.machine.currentSessionId;
-    if (sessionId == null) return const Center(child: Text('还没有咨询'));
+    final sessionId = _chatId ?? widget.controller.machine.currentSessionId;
+    if (sessionId == null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('还没有对话'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _ensureChat,
+              icon: const Icon(Icons.add),
+              label: const Text('新建对话'),
+            ),
+          ],
+        ),
+      );
+    }
     return ChatPage(
       controller: widget.controller,
       sessionId: sessionId,
       embedded: true,
+      showAppBar: false,
+      header: _chatHeader(),
       consult: _currentConsult(),
       onOrganizeSent: () => _organizePending = true,
     );

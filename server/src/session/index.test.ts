@@ -134,7 +134,7 @@ describe("session", () => {
   it("persists personId and does not pick that session as the default chat", async () => {
     const chat = await createSession("Chat", testDir);
     const analysis = await createSession(undefined, testDir, "personA");
-    expect(analysis.title).toBe("分析");
+    expect(analysis.title).toBe("新对话");
     expect(analysis.personId).toBe("personA");
 
     await addMessage(analysis.id, {

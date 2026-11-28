@@ -26,14 +26,14 @@ export function buildPersonContextSuffix(options: {
     lines.push("当前判断（整篇，只回答现在按什么判断来回复）：", current);
   }
   lines.push(
-    `历史简报路径：people/${options.id}/digest.md`,
+    `摘要路径：people/${options.id}/digest.md`,
     `原文路径：people/${options.id}/entries.jsonl`,
-    "了解这个人先用档案和当前判断。了解一段对话经过什么，先分段读历史简报。历史简报是摘要，不是原话。",
+    "了解这个人先用档案和当前判断。了解一段经过，先分段读摘要。摘要是概括，不是原话。",
   );
-  if (current) lines.push("当前判断与历史简报不一致时，以当前判断为准。");
+  if (current) lines.push("当前判断与摘要不一致时，以当前判断为准。");
   lines.push(
     "只有用户明确要看原文或原话时，才分段读原文。",
-    "要改历史简报时，修改 digest.md。要改原文中的一句时，只替换 entries.jsonl 里那一句的 text，不要改 id、at 和顺序。",
+    "要改摘要时，修改 digest.md。要改原文中的一句时，只替换 entries.jsonl 里那一句的 text，不要改 id、at 和顺序。",
   );
   const previewPath = options.previewPath?.trim();
   const selected = options.selectedPreviewText?.trim();

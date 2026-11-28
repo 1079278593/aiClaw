@@ -156,7 +156,7 @@ async function getAutoSessionTitle(userDataDir?: string, baseTitle: string = DEF
 
 export async function createSession(title?: string, userDataDir?: string, personId?: string): Promise<Session> {
   if (personId !== undefined && !/^[A-Za-z0-9]+$/.test(personId)) throw new Error("Invalid person");
-  const finalTitle = normalizeSessionTitle(title) || await getAutoSessionTitle(userDataDir, personId ? "分析" : DEFAULT_SESSION_TITLE);
+  const finalTitle = normalizeSessionTitle(title) || await getAutoSessionTitle(userDataDir, personId ? "新对话" : DEFAULT_SESSION_TITLE);
   const now = new Date().toISOString();
   const session: Session = {
     id: generateId(),

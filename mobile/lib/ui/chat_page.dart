@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/chat_models.dart';
+import '../src/session_machine.dart';
 import 'experts_sheet.dart';
 
 class ChatPage extends StatefulWidget {
@@ -23,6 +24,8 @@ class ChatPage extends StatefulWidget {
     this.title,
     this.extraActions,
     this.leading,
+    this.showAppBar = true,
+    this.header,
   });
   final AppController controller;
   final String sessionId;
@@ -41,6 +44,12 @@ class ChatPage extends StatefulWidget {
 
   /// 覆盖返回按钮。用于「关闭时要把会话位退回去」这类收尾逻辑。
   final Widget? leading;
+
+  /// 嵌在人物页里时不要自己的 AppBar：那会出现「阿宁」下面再顶一条「新对话」。
+  final bool showAppBar;
+
+  /// 嵌入式时替换左侧标题区的内容（人物页放会话名 + 「列表」入口）。
+  final Widget? header;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -88,52 +97,30 @@ class _ChatPageState extends State<ChatPage> {
         final runtime = machine.runtimeOf(widget.sessionId);
         final streaming = runtime.isStreaming;
         final draftImages = widget.controller.draftImages;
+        final actions = _actions(context, runtime);
         return Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: !widget.embedded,
-            leading: widget.leading,
-            title: Text(widget.title ?? (runtime.title?.isNotEmpty == true ? runtime.title! : '对话')),
-            actions: [
-              if (widget.onHistory != null)
-                IconButton(onPressed: widget.onHistory, icon: const Icon(Icons.history), tooltip: '历史会话'),
-              IconButton(onPressed: () => _pickModel(context), icon: const Icon(Icons.tune), tooltip: '模型'),
-              IconButton(
-                onPressed: () => showExpertsSheet(
-                  context,
-                  controller: widget.controller,
-                  sessionId: widget.sessionId,
-                ),
-                icon: Badge(
-                  isLabelVisible: (runtime.experts?.isNotEmpty ?? false),
-                  label: Text('${runtime.experts?.length ?? 0}'),
-                  child: const Icon(Icons.bookmarks_outlined),
-                ),
-                tooltip: runtime.experts?.isNotEmpty == true
-                    ? '领域：${runtime.experts!.join('、')}'
-                    : '领域',
-              ),
-              PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'compact') _compact();
-                  if (value == 'attach') {
-                    widget.controller.setAttachDocument(!widget.controller.attachDocument);
-                  }
-                  if (value == 'image') _pickImage();
-                },
-                itemBuilder: (context) => [
-                  const PopupMenuItem(value: 'image', child: Text('从相册添加图片')),
-                  const PopupMenuItem(value: 'compact', child: Text('压缩')),
-                  PopupMenuItem(
-                    value: 'attach',
-                    child: Text(widget.controller.attachDocument ? '关闭附带当前文档' : '附带当前文档'),
-                  ),
-                ],
-              ),
-              ...?widget.extraActions,
-            ],
-          ),
+          appBar: widget.showAppBar
+              ? AppBar(
+                  automaticallyImplyLeading: !widget.embedded,
+                  leading: widget.leading,
+                  title: Text(widget.title ?? (runtime.title?.isNotEmpty == true ? runtime.title! : '对话')),
+                  actions: actions,
+                )
+              : null,
           body: Column(
             children: [
+              // 嵌在人物页里时，页签行已经在那里了。会话名与模型 / 领域 / 更多并排成一行，
+              // 既不丢功能，也不再叠第二个标题栏。
+              if (!widget.showAppBar)
+                SizedBox(
+                  height: 44,
+                  child: Row(
+                    children: [
+                      if (widget.header != null) Expanded(child: widget.header!) else const Spacer(),
+                      ...actions,
+                    ],
+                  ),
+                ),
               if (!widget.controller.socketConnected) const LinearProgressIndicator(),
               if (machine.connectionError != null)
                 _Banner(text: machine.connectionError!, onClose: widget.controller.dismissConnectionError),
@@ -218,22 +205,32 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         ),
                       if (widget.consult != null)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text('带上${widget.consult!.name}的档案'),
-                        ),
-                      if (widget.consult != null)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: !streaming && widget.consult!.canOrganize
-                                ? () {
-                                    widget.onOrganizeSent?.call();
-                                    widget.controller.sendChat('', person: widget.consult, organize: true);
-                                  }
-                                : null,
-                            child: const Text('整理'),
-                          ),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.badge_outlined,
+                              size: 16,
+                              color: Theme.of(context).textTheme.bodySmall?.color,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '带上${widget.consult!.name}的档案',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: !streaming && widget.consult!.canOrganize
+                                  ? () {
+                                      widget.onOrganizeSent?.call();
+                                      widget.controller.sendChat('', person: widget.consult, organize: true);
+                                    }
+                                  : null,
+                              child: const Text('整理'),
+                            ),
+                          ],
                         ),
                       Row(
                         children: [
@@ -270,6 +267,49 @@ class _ChatPageState extends State<ChatPage> {
         );
       },
     );
+  }
+
+  /// 模型 / 领域 / 更多。AppBar 与嵌入式工具条共用同一份，
+  /// 否则嵌进人物页时功能会少一半。
+  List<Widget> _actions(BuildContext context, SessionRuntime runtime) {
+    return [
+      if (widget.onHistory != null)
+        IconButton(onPressed: widget.onHistory, icon: const Icon(Icons.history), tooltip: '历史会话'),
+      IconButton(onPressed: () => _pickModel(context), icon: const Icon(Icons.tune), tooltip: '模型'),
+      IconButton(
+        onPressed: () => showExpertsSheet(
+          context,
+          controller: widget.controller,
+          sessionId: widget.sessionId,
+        ),
+        icon: Badge(
+          isLabelVisible: (runtime.experts?.isNotEmpty ?? false),
+          label: Text('${runtime.experts?.length ?? 0}'),
+          child: const Icon(Icons.bookmarks_outlined),
+        ),
+        tooltip: runtime.experts?.isNotEmpty == true
+            ? '领域：${runtime.experts!.join('、')}'
+            : '领域',
+      ),
+      PopupMenuButton<String>(
+        onSelected: (value) {
+          if (value == 'compact') _compact();
+          if (value == 'attach') {
+            widget.controller.setAttachDocument(!widget.controller.attachDocument);
+          }
+          if (value == 'image') _pickImage();
+        },
+        itemBuilder: (context) => [
+          const PopupMenuItem(value: 'image', child: Text('从相册添加图片')),
+          const PopupMenuItem(value: 'compact', child: Text('压缩')),
+          PopupMenuItem(
+            value: 'attach',
+            child: Text(widget.controller.attachDocument ? '关闭附带当前文档' : '附带当前文档'),
+          ),
+        ],
+      ),
+      ...?widget.extraActions,
+    ];
   }
 
   void _clearSuggest() {
