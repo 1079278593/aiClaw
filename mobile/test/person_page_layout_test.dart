@@ -9,6 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Api extends ApiClient {
   Map<String, Object?>? lastOrganize;
   bool organizing = false;
+  /// 档案被 PUT 了几次。用来断言「取消」不会偷偷写文件。
+  int profilePuts = 0;
+  /// 当前存的档案正文。PUT 之后要能读回去，否则保存完 `_load` 会把它冲掉。
+  String profile = '档案';
   List<Map<String, Object?>> sessions = [
     {'id': 's1', 'title': '很长的对话名称用来挤压窄屏布局', 'updatedAt': '2026-01-01T00:00:00.000Z'},
   ];
@@ -34,7 +38,7 @@ class _Api extends ApiClient {
           'shortNames': <Object?>[],
           if (lastOrganize != null) 'lastOrganize': lastOrganize,
         },
-        'profile': '档案',
+        'profile': profile,
         'digest': '摘要',
         'current': '按他怕被否定的性格来回复',
         'organizing': organizing,
@@ -60,6 +64,15 @@ class _Api extends ApiClient {
       sessions = [session, ...sessions];
       return {'session': session};
     }
+    if (method == 'PUT' && uri.path.endsWith('/api/documents/content')) {
+      profilePuts += 1;
+      // 服务端存下来的内容要能读回去，否则保存后 _load 会把输入框还原成旧值。
+      final path = '${body?['path'] ?? ''}';
+      if (path.startsWith('people/') && path.endsWith('/profile.md')) {
+        profile = '${body?['content'] ?? ''}';
+      }
+      return const {};
+    }
     return const {};
   }
 }
@@ -76,9 +89,14 @@ Future<void> _pump(WidgetTester tester, AppController controller, {Size size = c
 }
 
 /// 打开右侧抽屉。手机版没有页签行，导航与会话列表都在这里。
-Future<void> _openDrawer(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('原文 / 摘要 / 档案 / 对话'));
-  await tester.pumpAndSettle();
+/// 顶栏按钮的图标和文字都跟着当前页变，所以按「当前页」的名称去点。
+///
+/// 不用 `pumpAndSettle`：对话页在测试环境里连不上服务端，顶栏下面挂着一条
+/// 永不停止的进度条，settle 永远等不完。抽屉动画 246ms，给 300ms 足够。
+Future<void> _openDrawer(WidgetTester tester, {String pane = '原文'}) async {
+  await tester.tap(find.widgetWithText(TextButton, pane));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 320));
 }
 
 void main() {
@@ -91,10 +109,26 @@ void main() {
 
       final error = tester.takeException();
       expect(error, isNull, reason: '窄屏出现布局溢出：$error');
-      // 默认进原文，抽屉里才放页签，正文区不再被页签行占掉。
-      expect(find.text('原文'), findsNothing);
+      // 手机版没有常驻页签行：顶栏只有一个「图标 + 当前页名」的按钮。
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.widgetWithText(TextButton, '原文'), findsOneWidget);
     });
   }
+
+  testWidgets('顶栏按钮是图标加文字，并跟着当前页变', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 每页各有自己的图标，不是所有页共用一个「菜单」图标。
+    expect(find.byIcon(Icons.chat_bubble_outline), findsWidgets);
+    await _openDrawer(tester);
+    await tester.tap(find.text('档案'));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.badge_outlined), findsWidgets);
+    expect(find.widgetWithText(TextButton, '档案'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('从右边缘往左滑能直接拉出抽屉', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
@@ -132,7 +166,12 @@ void main() {
     await _openDrawer(tester);
 
     for (final label in const ['原文', '摘要', '档案', '新建对话']) {
-      expect(find.text(label), findsOneWidget, reason: '抽屉缺少 $label');
+      // 顶栏按钮也叫「原文」，抽屉里那一行要按 ListTile 找。
+      if (label == '原文') {
+        expect(find.widgetWithText(ListTile, label), findsOneWidget);
+      } else {
+        expect(find.text(label), findsOneWidget, reason: '抽屉缺少 $label');
+      }
     }
     // 当前页有勾选标记，后面才是对话列表。
     expect(find.byIcon(Icons.check), findsOneWidget);
@@ -181,6 +220,42 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('列表'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('停在原文时，对话列表里没有任何一条被标成选中', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+
+    // 「原文」这一行有勾，会话行不该同时带选中底色：那不是两个地方都高亮，
+    // 而是在看原文时不该声称「你正在看某条对话」。
+    expect(find.widgetWithText(ListTile, '原文').evaluate().isNotEmpty, isTrue);
+    final selectedTiles = tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .where((tile) => tile.selected == true)
+        .toList();
+    expect(selectedTiles, hasLength(1), reason: '只应有「原文」这一行被选中');
+    expect(find.widgetWithText(ListTile, '很长的对话名称用来挤压窄屏布局').evaluate(), isNotEmpty);
+    expect(find.text('未选中'), findsOneWidget, reason: '应说明当前没有选中的对话');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('进入对话页后，当前会话才在列表里被选中', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+    await tester.tap(find.text('很长的对话名称用来挤压窄屏布局'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await _openDrawer(tester, pane: '对话');
+    final selectedTiles = tester
+        .widgetList<ListTile>(find.byType(ListTile))
+        .where((tile) => tile.selected == true)
+        .toList();
+    expect(selectedTiles, hasLength(1), reason: '只能有一条会话是选中的');
+    expect(find.text('未选中'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -238,5 +313,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('档案页没改动时不出现保存行，聚焦后能收起键盘', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+    await tester.tap(find.text('档案'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+
+    // 一进来什么都没改：不该有「保存」，这一行完全不占高度。
+    expect(find.text('保存'), findsNothing);
+    expect(find.text('收起键盘'), findsNothing);
+
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    // 聚焦但没改，只给「收起键盘」，不给「保存」。否则一点就白写一遍文件。
+    expect(find.text('收起键盘'), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
+    expect(find.text('取消'), findsNothing);
+
+    await tester.tap(find.text('收起键盘'));
+    await tester.pumpAndSettle();
+    expect(find.text('收起键盘'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('档案改动后才出现取消与保存，取消能还原且不动文件', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+    await tester.tap(find.text('档案'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '档案\n加一行');
+    await tester.pumpAndSettle();
+
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+
+    // 取消回到已保存的内容，并且不发请求。
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消'), findsNothing);
+    expect(find.text('保存'), findsNothing);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller?.text, '档案');
+    expect(api.profilePuts, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('保存后收起键盘并清掉这一行', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+    await tester.tap(find.text('档案'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '档案\n加一行');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(api.profilePuts, 1);
+    expect(find.text('保存'), findsNothing, reason: '存完这一行应该收起');
+    expect(tester.takeException(), isNull);
   });
 }

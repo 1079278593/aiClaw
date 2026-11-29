@@ -93,6 +93,7 @@ class _PersonPageState extends State<PersonPage>
   final _inputScroll = ScrollController();
   final _inputFocus = FocusNode();
   final _profileEditor = TextEditingController();
+  final _profileFocus = FocusNode();
   final _speech = SpeechToText();
   final _soundLevel = ValueNotifier<double>(0);
   late final AnimationController _pulse;
@@ -106,6 +107,11 @@ class _PersonPageState extends State<PersonPage>
   var _entries = <_RawEntry>[];
   var _hasMore = false;
   var _saving = false;
+  /// 档案正文相对已保存内容有没有改动。用来决定「保存」「取消」要不要出现，
+  /// 也用来在切页 / 关抽屉前提示。只比文本，不做撤销栈。
+  var _profileDirty = false;
+  /// 档案输入框是否聚焦。聚焦时才需要「收起键盘」这个出口。
+  var _profileFocused = false;
   var _listening = false;
   var _speechPartial = false;
   var _commitSpeech = false;
@@ -141,6 +147,8 @@ class _PersonPageState extends State<PersonPage>
     _pane = widget.initialPane;
     _input.text = _draft.text;
     _input.addListener(_rememberDraft);
+    _profileEditor.addListener(_onProfileChanged);
+    _profileFocus.addListener(_onProfileFocusChanged);
     widget.controller.addListener(_onController);
     _load();
     // 只列出这个人已有的对话，不再顺手建一条：以前一进页面就出现「分析」，
@@ -157,6 +165,7 @@ class _PersonPageState extends State<PersonPage>
     _soundLevel.dispose();
     _inputScroll.dispose();
     _inputFocus.dispose();
+    _profileFocus.dispose();
     if (_speech.isListening) _speech.cancel();
     widget.controller.removeListener(_onController);
     _input.dispose();
@@ -167,6 +176,25 @@ class _PersonPageState extends State<PersonPage>
   void _rememberDraft() {
     if (_speechPartial) return;
     _draft.text = _input.text;
+  }
+
+  /// 档案正文一变就重算「是否已改」。只有真的和已保存的不一样才亮出保存/取消。
+  void _onProfileChanged() {
+    final dirty = _profileEditor.text != _profile;
+    if (dirty != _profileDirty) setState(() => _profileDirty = dirty);
+  }
+
+  /// 放弃改动：原文搬回去，键盘收起。这是「取消」，不是「还原成刚打开时的样子」以外的任何操作。
+  void _cancelProfileEdit() {
+    _profileEditor.text = _profile;
+    _profileDirty = false;
+    _profileFocus.unfocus();
+    setState(() {});
+  }
+
+  void _onProfileFocusChanged() {
+    final focused = _profileFocus.hasFocus;
+    if (focused != _profileFocused) setState(() => _profileFocused = focused);
   }
 
   void _onController() {
@@ -207,7 +235,12 @@ class _PersonPageState extends State<PersonPage>
         _profile = '${detail['profile'] ?? ''}';
         _digest = '${detail['digest'] ?? ''}';
         _current = '${detail['current'] ?? ''}';
-        if (_profileEditor.text != _profile) _profileEditor.text = _profile;
+        // 手里有没保存的改动时，别用服务端那份覆盖掉输入框：后台整理会在
+        // 一轮对话结束后自动 _load，正在手写档案的人不该被静默清空。
+        if (!_profileDirty && _profileEditor.text != _profile) {
+          _profileEditor.text = _profile;
+        }
+        _profileDirty = _profileEditor.text != _profile;
         _entries = _readEntries(page['entries']);
         _hasMore = page['hasMore'] == true;
         _error = null;
@@ -604,6 +637,8 @@ class _PersonPageState extends State<PersonPage>
           'content': markdown,
         },
       );
+      // 存完就把键盘收掉：这一屏没有别的事可做，留着键盘只是挡内容。
+      _profileFocus.unfocus();
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
@@ -614,6 +649,9 @@ class _PersonPageState extends State<PersonPage>
   }
 
   void _setPane(PersonPane pane) {
+    // 切页先收键盘：留在别的页上的键盘挡内容，也分不清是给哪个输入框的。
+    _inputFocus.unfocus();
+    _profileFocus.unfocus();
     setState(() => _pane = pane);
     // 切到对话页不自动建会话：没有对话时显示空态和「新建对话」，
     // 新建这件事只发生在滑出的列表或那个空态按钮上。
@@ -714,12 +752,7 @@ class _PersonPageState extends State<PersonPage>
       controller: widget.controller,
       personId: widget.personId,
       currentChatId: _chatId,
-      currentPane: switch (_pane) {
-        PersonPane.raw => 'raw',
-        PersonPane.digest => 'digest',
-        PersonPane.profile => 'profile',
-        PersonPane.consult => 'consult',
-      },
+      currentPane: _paneKey,
       onSelectPane: (key) {
         _closeDrawer();
         _setPane(switch (key) {
@@ -754,11 +787,17 @@ class _PersonPageState extends State<PersonPage>
       appBar: AppBar(
         title: GestureDetector(onTap: _rename, child: Text(_name)),
         actions: [
-          IconButton(
+          // 图标和文字都跟着当前页变，等于把「你现在在哪一页」直接写在按钮上，
+          // 不用先点开抽屉才知道。
+          TextButton.icon(
             onPressed: _openDrawer,
-            icon: const Icon(Icons.menu_open),
-            tooltip: '原文 / 摘要 / 档案 / 对话',
+            icon: Icon(personPaneIcon(_paneKey)),
+            label: Text(personPaneLabel(_paneKey)),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       endDrawer: Drawer(width: MediaQuery.sizeOf(context).width * 0.75, child: drawer),
@@ -776,6 +815,14 @@ class _PersonPageState extends State<PersonPage>
     scaffold.openEndDrawer();
   }
 
+  /// 当前页的短代号。抽屉、顶栏按钮都按它取图标和名称。
+  String get _paneKey => switch (_pane) {
+    PersonPane.raw => 'raw',
+    PersonPane.digest => 'digest',
+    PersonPane.profile => 'profile',
+    PersonPane.consult => 'consult',
+  };
+
   /// 关抽屉用 `ScaffoldState` 自己的方法。
   /// `Navigator.maybePop` 能关，但当页面本身是根路由时会把整个页面弹掉。
   void _closeDrawer() {
@@ -784,16 +831,15 @@ class _PersonPageState extends State<PersonPage>
     scaffold.closeEndDrawer();
   }
 
-  /// 四个页签常驻。以前只有「阶段摘要 / 档案 / 对话」三个按钮，进了档案或对话就回不到原文，
-  /// 也没有选中态，看不出自己在哪一页。
+  /// 宽屏上的四个页签。图标和名称与抽屉、顶栏按钮取自同一张表。
   Widget _paneBar() {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final panes = <(PersonPane, String)>[
-          (PersonPane.raw, '原文'),
-          (PersonPane.digest, '摘要'),
-          (PersonPane.profile, '档案'),
-          if (widget.includeConsult || !widget.embedded) (PersonPane.consult, '对话'),
+        final panes = <PersonPane>[
+          PersonPane.raw,
+          PersonPane.digest,
+          PersonPane.profile,
+          if (widget.includeConsult || !widget.embedded) PersonPane.consult,
         ];
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -801,10 +847,10 @@ class _PersonPageState extends State<PersonPage>
             constraints: BoxConstraints(minWidth: constraints.maxWidth),
             child: Row(
               children: [
-                for (final (pane, label) in panes)
+                for (final pane in panes)
                   Padding(
                     padding: const EdgeInsets.only(right: 4),
-                    child: _paneChip(pane, label),
+                    child: _paneChip(pane),
                   ),
               ],
             ),
@@ -814,12 +860,19 @@ class _PersonPageState extends State<PersonPage>
     );
   }
 
-  Widget _paneChip(PersonPane pane, String label) {
+  Widget _paneChip(PersonPane pane) {
     final selected = _pane == pane;
+    final key = switch (pane) {
+      PersonPane.raw => 'raw',
+      PersonPane.digest => 'digest',
+      PersonPane.profile => 'profile',
+      PersonPane.consult => 'consult',
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       child: ChoiceChip(
-        label: Text(label),
+        avatar: Icon(personPaneIcon(key), size: 18),
+        label: Text(personPaneLabel(key)),
         selected: selected,
         onSelected: (_) => _setPane(pane),
         labelStyle: TextStyle(
@@ -1103,25 +1156,74 @@ class _PersonPageState extends State<PersonPage>
     );
   }
 
+  /// 档案正文有改动，或输入框聚焦时，底部才出现操作行：
+  /// 聚焦时给「收起键盘」，有改动时给「取消 / 保存」。都没有时这一行不占高度。
   Widget _profilePane() {
+    final showBar = _profileFocused || _profileDirty;
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: TextField(
               controller: _profileEditor,
+              focusNode: _profileFocus,
               maxLines: null,
               expands: true,
+              textAlignVertical: TextAlignVertical.top,
+              keyboardType: TextInputType.multiline,
+              // 保留换行键：档案是分段的 markdown，回车要能换行。
+              // 收键盘有三个出口：点输入框外的空白、下面那行的「收起键盘」、保存后自动收。
+              onTapOutside: (_) => _profileFocus.unfocus(),
+              decoration: const InputDecoration(
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                hintText: '这个人的称呼、关系、在意的事。也可以由整理自动补。',
+              ),
             ),
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              onPressed: () => _saveProfile(_profileEditor.text),
-              child: const Text('保存'),
+          // 这一行高度压到 36：以前常驻的「保存」一行带默认按钮内边距，
+          // 即使什么都不改也占掉近一行正文，和键盘之间还空出一段。
+          if (showBar)
+            SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  // 没改动时只给「收起」，点了就是把键盘放下来，不写文件。
+                  if (!_profileDirty)
+                    TextButton(
+                      onPressed: _profileFocus.unfocus,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('收起键盘'),
+                    ),
+                  const Spacer(),
+                  if (_profileDirty) ...[
+                    TextButton(
+                      onPressed: _cancelProfileEdit,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('取消'),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      onPressed: () => _saveProfile(_profileEditor.text),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      ),
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

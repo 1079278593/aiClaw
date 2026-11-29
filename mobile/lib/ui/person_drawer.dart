@@ -5,6 +5,23 @@ import 'package:flutter/material.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 
+/// 四块的图标与名称，只此一份。
+///
+/// 抽屉里的导航行、顶栏那个按钮、宽屏上的页签都读这张表：同一个页在三个地方
+/// 叫同一个名字、用同一个图标，改的时候只改这里。
+const _paneMeta = <String, ({IconData icon, String label})>{
+  'raw': (icon: Icons.chat_bubble_outline, label: '原文'),
+  'digest': (icon: Icons.summarize_outlined, label: '摘要'),
+  'profile': (icon: Icons.badge_outlined, label: '档案'),
+  'consult': (icon: Icons.forum_outlined, label: '对话'),
+};
+
+/// 某一页的图标。key 是 `raw` / `digest` / `profile` / `consult`。
+IconData personPaneIcon(String key) => _paneMeta[key]?.icon ?? Icons.chat_bubble_outline;
+
+/// 某一页的名称。未知 key 退回「原文」，不抛异常：这层只负责显示。
+String personPaneLabel(String key) => _paneMeta[key]?.label ?? '原文';
+
 /// 人物页右侧滑出的抽屉。
 ///
 /// 它同时承担两件事：
@@ -186,9 +203,9 @@ class _PersonDrawerState extends State<PersonDrawer> {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              _paneRow('raw', Icons.chat_bubble_outline, '原文'),
-              _paneRow('digest', Icons.subject, '摘要'),
-              _paneRow('profile', Icons.badge_outlined, '档案'),
+              _paneRow('raw'),
+              _paneRow('digest'),
+              _paneRow('profile'),
               ListTile(
                 leading: const Icon(Icons.add),
                 title: const Text('新建对话'),
@@ -197,7 +214,21 @@ class _PersonDrawerState extends State<PersonDrawer> {
               const Divider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Text('对话', style: theme.textTheme.labelMedium),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('对话', style: theme.textTheme.labelMedium)),
+                    // 这几条会话不属于任何一页，只有停在「对话」页时才有「当前」。
+                    // 停在原文 / 摘要 / 档案时不标任何一条，避免两个地方同时高亮、
+                    // 让人以为在看原文时也已经切到了某条对话。
+                    if (widget.currentPane != 'consult' && _currentId != null)
+                      Text(
+                        '未选中',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                  ],
+                ),
               ),
               if (_error != null)
                 Padding(
@@ -230,11 +261,11 @@ class _PersonDrawerState extends State<PersonDrawer> {
     );
   }
 
-  Widget _paneRow(String key, IconData icon, String label) {
+  Widget _paneRow(String key) {
     final selected = widget.currentPane == key;
     return ListTile(
-      leading: Icon(icon),
-      title: Text(label),
+      leading: Icon(personPaneIcon(key)),
+      title: Text(personPaneLabel(key)),
       selected: selected,
       trailing: selected ? const Icon(Icons.check, size: 18) : null,
       onTap: () => widget.onSelectPane(key),
@@ -242,9 +273,11 @@ class _PersonDrawerState extends State<PersonDrawer> {
   }
 
   Widget _chatRow(SessionSummary session) {
+    // 只有停在「对话」页才算选中。停在原文 / 摘要 / 档案时，列表里不给任何一行
+    // 打上选中底色：那时你根本没在看对话，高亮会让人误以为已经切过去了。
     final selected = session.id == _currentId;
     return ListTile(
-      selected: selected,
+      selected: widget.currentPane == 'consult' && selected,
       leading: const Icon(Icons.forum_outlined),
       title: Text(
         session.title.isEmpty ? '未命名' : session.title,
