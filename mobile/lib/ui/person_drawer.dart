@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
 
 /// 四块的图标与名称，只此一份。
 ///
@@ -191,7 +192,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s1, 4),
             child: Row(
               children: [
                 Expanded(child: Text('这个人', style: theme.textTheme.titleMedium)),
@@ -199,6 +200,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
                   onPressed: () => Navigator.of(context).maybePop(),
                   icon: const Icon(Icons.close),
                   tooltip: '关闭',
+                  color: AiTokens.of(context).muted,
                 ),
               ],
             ),
@@ -211,7 +213,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
           Expanded(child: _chatList(theme)),
           const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, 10, AiSpace.s2, AiSpace.s1),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -224,8 +226,9 @@ class _PersonDrawerState extends State<PersonDrawer> {
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('新建对话'),
                     style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.primary,
                       visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
                       minimumSize: const Size(0, 36),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -252,7 +255,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
   Widget _paneSegment() {
     // 「对话」不在这组里：它由上面的会话列表承担，点某条会话就等于进了对话。
     const keys = <String>['profile', 'digest', 'raw'];
-    final current = keys.contains(widget.currentPane) ? widget.currentPane : keys.first;
+    final viewingPane = keys.contains(widget.currentPane);
     return SegmentedButton<String>(
       segments: [
         for (final key in keys)
@@ -262,7 +265,15 @@ class _PersonDrawerState extends State<PersonDrawer> {
             label: Text(personPaneLabel(key)),
           ),
       ],
-      selected: {current},
+      // 停在对话页时**一项都不选中**。
+      //
+      // 以前这里回退到 `keys.first`，于是「点开一条对话」之后 segment 仍然
+      // 亮着「档案」——看起来像点了没反应。那不是在显示当前页，是在撒谎：
+      // 你正在看对话，不在这三页中的任何一页。
+      selected: viewingPane ? {widget.currentPane} : const <String>{},
+      // 因此必须允许空选中：这组不是「必须有答案的四选一」，
+      // 而是一组可以处于「都不适用」状态的页签。
+      emptySelectionAllowed: true,
       // 抽屉只有 75% 宽，三段文字 + 图标很容易溢出，压紧内边距并让字号跟着缩。
       style: SegmentedButton.styleFrom(
         visualDensity: VisualDensity.compact,
@@ -270,9 +281,12 @@ class _PersonDrawerState extends State<PersonDrawer> {
         textStyle: const TextStyle(fontSize: 12),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
-      // segment 的意义就是「三者选一」，不允许取消选中。
-      emptySelectionAllowed: false,
-      onSelectionChanged: (selection) => widget.onSelectPane(selection.first),
+      onSelectionChanged: (selection) {
+        // 空选中状态再点同一项时，selection 会是空集（M3 的取消语义），
+        // 这时不应该切页——页面得留在当前位置。
+        if (selection.isEmpty) return;
+        widget.onSelectPane(selection.first);
+      },
     );
   }
 
@@ -282,7 +296,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 4),
           child: Row(
             children: [
               Expanded(
@@ -300,7 +314,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
                 Text(
                   '未选中',
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.outline,
+                    color: AiTokens.of(context).muted,
                   ),
                 ),
             ],
@@ -308,7 +322,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
         ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s2, AiSpace.s1),
             child: Text(
               _error!,
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
@@ -321,11 +335,14 @@ class _PersonDrawerState extends State<PersonDrawer> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (_sessions.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: Text('还没有对话'),
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s2),
+                  child: Text(
+                    '还没有对话。上面的「新建对话」会开一条新的。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AiTokens.of(context).muted,
+                      height: 1.5,
+                    ),
                   ),
                 );
               }
@@ -348,22 +365,35 @@ class _PersonDrawerState extends State<PersonDrawer> {
     // 在运行时里有了名字，就用它：列表不该在起名之后还挂着「新对话」。
     final live = widget.controller.machine.runtimeOf(session.id).title;
     final title = (live != null && live.isNotEmpty) ? live : session.title;
+    final scheme = Theme.of(context).colorScheme;
     // 不带 starting icon：抽屉只占 75% 宽，一行标题本来就短，
     // 再让出 40pt 给图标，能看到的字数会少一大截。
-    // 顶部那四行（原文 / 摘要 / 档案 / 新建对话）是导航，仍需图标做视觉区分。
     return ListTile(
       selected: widget.currentPane == 'consult' && selected,
-      contentPadding: const EdgeInsets.only(left: 16, right: 4),
+      // 选中态用「浅主色底 + 主色系文字」，不铺整块主色（design/03 列表一节）。
+      selectedTileColor: scheme.primaryContainer,
+      selectedColor: scheme.onPrimaryContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AiRadius.button)),
+      visualDensity: VisualDensity.compact,
+      contentPadding: const EdgeInsets.only(left: AiSpace.s2, right: 4),
       title: Text(
         title.isEmpty ? '未命名' : title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+        ),
       ),
-      subtitle: Text(_clockLabel(session.updatedAt)),
+      subtitle: Text(
+        _clockLabel(session.updatedAt),
+        style: TextStyle(fontSize: 12, color: AiTokens.of(context).muted),
+      ),
       onTap: () => widget.onSelectChat(session.id),
       trailing: PopupMenuButton<String>(
         tooltip: '更多',
         padding: EdgeInsets.zero,
+        iconColor: AiTokens.of(context).muted,
         onSelected: (value) {
           if (value == 'rename') unawaited(_rename(session));
           if (value == 'delete') unawaited(_delete(session));

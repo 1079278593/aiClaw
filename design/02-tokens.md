@@ -6,7 +6,7 @@
 
 1. **三层思想有用，自动生成工具现在不上。** 色板 → 角色 → 组件，落点就是「`:root` / `[data-theme]` / 组件选择器」和「Dart 常量 / `ColorScheme` / widget」。Style Dictionary、Figma Variables 是什么、何时才值得用，见文末「工具链」。
 2. **Android 不用单独做，成本为 0。** Flutter 的 `ColorScheme` 是平台无关层，iOS 和 Android 填的是同一个对象。只有「写平台假设」（`CupertinoButton`、硬编码 `17pt`、`Platform.isIOS`）才会变贵。
-3. **当前有两个真 bug，和风格取向无关，建议先修。** ① Web 端 `tokens.css` 与 `product.css` 双份定义且值冲突；② Flutter `ColorScheme` 只填 8 个槽位，导致分割线=正文色、卡片=背景色、选中态纯主色。
+3. **原有两个真 bug，其中 Flutter 那个已修。** ① Web 端 `tokens.css` 与 `product.css` 双份定义且值冲突（未修）；② ~~Flutter `ColorScheme` 只填 8 个槽位~~（已修：`ai_theme.dart` 补齐槽位并加 `AiTokens` 扩展，见「现状盘点」）。
 
 ## 一句话版本
 
@@ -45,8 +45,19 @@
 | 层 | Web | Flutter |
 | --- | --- | --- |
 | 色板 | `tokens.css` 里 `:root` 下的原始值 | `ai_theme.dart` 里的 `Color(0xFF...)` 常量 |
-| 角色 | `html[data-theme="..."]` 下的 CSS 变量 | `ColorScheme(...)` 的具名角色 |
+| 角色 | `html[data-theme="..."]` 下的 CSS 变量 | `ColorScheme(...)` 的具名角色 + `AiTokens` 扩展 |
 | 组件 | `.button-primary { background: var(--accent) }` | 组件内 `Theme.of(context).colorScheme.primary` |
+
+Flutter 侧的四个落点：
+
+| 名称 | 在 `mobile/lib/ui/ai_theme.dart` | 管什么 |
+| --- | --- | --- |
+| `aiTheme(controller)` | — | 三套主题的 `ColorScheme` + `AiTokens` + AppBar/Divider 默认值 |
+| `AiTokens.of(context)` | `ThemeExtension` | `ColorScheme` 没有的角色：`muted` / `success` / `warning` |
+| `AiRadius` | `abstract final class` | 圆角四档：8 / 10 / 14 / 20 |
+| `AiSpace` | `abstract final class` | 间距四档：8 / 16 / 24 / 32 |
+
+新增组件只引用这四个名字，不写裸色号和裸 `EdgeInsets`。
 
 三层的**物理落点**就是「`:root` / `[data-theme]` / 组件选择器」和「常量 / `ColorScheme` / widget」——已经天然分离了，只是命名没统一。
 
@@ -159,9 +170,9 @@ ESLint 禁止裸色号同样先不上。`shell.css` 有 51 处 `var(--x, #hex)` 
 | --- | --- | --- |
 | `tokens.css` 与 `product.css` 双份定义，值冲突 | daylight 20 个冲突、monochrome 10 个；product.css 后加载覆盖 | **高**：改 tokens.css 可能不生效 |
 | Web 变量用了但没定义 | `--line` 15、`--surface-2` 12、`--warning` 2 等 12 个 | 中：有 fallback 兜底，但主题切换时会漏 |
-| Flutter `ColorScheme` 只填 8 个槽位 | `outline`→`onSurface`（分割线=正文色）、`surfaceContainerHighest`→`surface`（卡片=背景色）、`primaryContainer`→`primary`（选中态纯主色） | **高**：直接违反第三节「少用颜色」 |
-| 圆角无 token | Web 109 处裸值、17 种圆角（`2/4/5/6/7/8/9/10/12/14/16/18/999px/50%`…），只有 54 处走 `var()`；Flutter `3/4/6/8/12/14` 六种 | 中 |
-| 间距无 token（Flutter 侧） | 53 处裸 `EdgeInsets` | 中 |
+| Flutter `ColorScheme` 只填 8 个槽位 | **已修**（2026-11）：`ai_theme.dart` 补齐 `outline` / `outlineVariant` / `surfaceContainer*` / `primaryContainer` / `onSurfaceVariant` / `errorContainer` 等，并挂 `AiTokens` 扩展补 `muted` / `success` / `warning`。修之前 `outline`→`onSurface`（分割线=正文色）、`surfaceContainerHighest`→`surface`（卡片=背景色）、`primaryContainer`→`primary`（选中态纯主色） | **高 → 已解决**：直接违反第三节「少用颜色」 |
+| 圆角无 token | Web 109 处裸值、17 种圆角（`2/4/5/6/7/8/9/10/12/14/16/18/999px/50%`…），只有 54 处走 `var()`；Flutter 已有 `AiRadius` 四档（8 / 10 / 14 / 20），但只有人物首页在用 | 中 |
+| 间距无 token（Flutter 侧） | 53 处裸 `EdgeInsets`；Flutter 已有 `AiSpace` 四档（8 / 16 / 24 / 32），但只有人物首页在用 | 中 |
 | 主题名 | 两端都是 `light(卡其) / daylight(明亮) / monochrome(墨灰)` | 无：已经对齐 |
 
 ## 与 01 的关系

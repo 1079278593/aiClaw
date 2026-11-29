@@ -75,8 +75,41 @@
 - 图标和文字间距 8。图标 20 或 24，和文字视觉中线对齐。
 - 选中行用 `action-soft` 浅底，文字用 `on-action-soft`。不要整行铺主色。
 
-## 弹窗与轻提示
+### 两种行，按内容密度选
 
+| 形态 | 何时用 | 结构 |
+| --- | --- | --- |
+| `ListTile` 行 | 一行标题 + 一行副标题就够（会话、文件夹） | 分隔靠行距，不画线 |
+| 卡片行 | 需要「头像 / 首字 + 标题 + 补充 + 摘要 + 时间」多层（人物） | 白卡 `surfaceContainerLow`，圆角 14，内边距 12 |
+
+卡片行的取舍（落点 `mobile/lib/ui/people_list_page.dart`）：
+
+- 卡片间距 **8**，内边距 **12**。内比外大一点，列表才成组。
+- 名字 `titleSmall` + 600；补充（又名、副标题）`labelSmall` `onSurfaceVariant`；
+  摘要 `bodySmall` `onSurfaceVariant`；时间 `labelSmall` `muted` + 等宽数字。
+- 首字头像 38 圆，底 `primaryContainer`、字 `onPrimaryContainer`。
+  不要用整块主色，主色面积要压在 10% 以内。
+- 不用 [ListTile]：它的固定高度会把三行内容摊散，看起来「浪费空间」。
+
+### 页签不做「必须选一个」
+
+`SegmentedButton` 默认要求永远有一项选中。当这组页签可能**整组不适用**时
+（人物抽屉：停在「对话」页时，档案 / 摘要 / 原文三页一个都不是当前页），
+必须 `emptySelectionAllowed: true` 并在不适用时传空集：
+
+```dart
+selected: views.contains(current) ? {current} : const <String>{},
+emptySelectionAllowed: true,
+onSelectionChanged: (picked) {
+  if (picked.isEmpty) return;   // 空集是 M3 的取消动作，不该当成切页
+  onPick(picked.first);
+},
+```
+
+反例：把不适用的情况回退成 `keys.first`。界面会一直亮着第一项，用户点了
+「对话」却看不出切换发生了——它在用一个高亮撒谎。
+
+## 弹窗与轻提示
 | 情况 | 用什么 | 不用什么 |
 | --- | --- | --- |
 | 需要用户做选择（删除、重命名） | 弹窗，圆角 16～20，最多两个按钮：次按钮在左，主按钮在右 | 用主色同时放两个按钮 |

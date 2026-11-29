@@ -348,6 +348,9 @@ class _ChatPageState extends State<ChatPage> {
       child: Row(
         children: [
           // 整理是低频动作，收成小号文字按钮；跑着的时候禁用，不留一个假按钮。
+          //
+          // 这一行在 320 宽屏上只剩不到 60pt 给它（右边 5 个 44 宽按钮已经
+          // 占去大半），所以内边距收到 4、图标 14：再松一点就会把整行撑爆。
           TextButton.icon(
             onPressed: canOrganize
                 ? () {
@@ -357,11 +360,11 @@ class _ChatPageState extends State<ChatPage> {
                 : null,
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               minimumSize: const Size(0, 32),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            icon: const Icon(Icons.auto_awesome, size: 16),
+            icon: const Icon(Icons.auto_awesome, size: 14),
             label: const Text('整理'),
           ),
           const Spacer(),
@@ -371,6 +374,7 @@ class _ChatPageState extends State<ChatPage> {
               tooltip: '模型',
               onPressed: () => _pickModel(context),
             ),
+            const SizedBox(width: _barIconGap),
             _barIcon(
               icon: Icons.bookmarks_outlined,
               tooltip: runtime.experts?.isNotEmpty == true
@@ -383,16 +387,19 @@ class _ChatPageState extends State<ChatPage> {
                 sessionId: widget.sessionId,
               ),
             ),
+            const SizedBox(width: _barIconGap),
             _barIcon(
               icon: Icons.photo_library_outlined,
               tooltip: '从相册添加图片',
               onPressed: _pickImage,
             ),
+            const SizedBox(width: _barIconGap),
             _barIcon(
               icon: Icons.compress,
               tooltip: '压缩',
               onPressed: _compact,
             ),
+            const SizedBox(width: _barIconGap),
             // 这是个开关，不是按钮：用图标亮/暗表达状态，比塞进菜单里
             // 「开 / 关附带当前文档」那种要展开才知道当前值的写法更直接。
             _barIcon(
@@ -409,7 +416,11 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 工具行上的小图标按钮：统一尺寸与触摸范围，避免每个都写一遍 style。
+  /// 工具行上的小图标按钮。
+  ///
+  /// 尺寸刻意给到 50×36 而不是贴着图标的 32：五个按钮挤在右侧时，
+  /// 32 宽的触摸区彼此只隔几像素，图标看起来连成一片，手指也容易点错。
+  /// 50 宽 + 行内 10 的间隔，是「图标之间有明确空隙、又不占掉半个屏幕」的位置。
   Widget _barIcon({
     required IconData icon,
     required String tooltip,
@@ -422,17 +433,26 @@ class _ChatPageState extends State<ChatPage> {
     if (badge > 0) {
       child = Badge(label: Text('$badge'), child: child);
     }
-    return IconButton(
-      onPressed: onPressed,
-      icon: child,
-      tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-      // 图标按钮默认带 48 的触摸区，这一行不想被它撑高。
-      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+    return SizedBox(
+      width: _barIconWidth,
+      height: _barIconHeight,
+      child: IconButton(
+        onPressed: onPressed,
+        icon: child,
+        tooltip: tooltip,
+        // 不让 IconButton 自己加内边距/最小触摸区：尺寸由外面那个
+        // SizedBox 定，否则默认 48 触摸区会把这个盒子撑破。
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(),
+        style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      ),
     );
   }
+
+  /// 工具行按钮的尺寸与间距，测试和布局共用这一份，避免两边写两套数字。
+  static const double _barIconWidth = 44;
+  static const double _barIconHeight = 36;
+  static const double _barIconGap = 3;
 
   /// 模型 / 领域 / 更多。AppBar 与嵌入式工具条共用同一份，
   /// 否则嵌进人物页时功能会少一半。

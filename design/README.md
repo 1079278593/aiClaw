@@ -7,7 +7,7 @@
 | 端 | 落点 |
 | --- | --- |
 | Web（服务端内嵌前端） | `server/src/server/public/styles/tokens.css`（`html[data-theme="..."]` 下的 CSS 变量） |
-| 移动端（Flutter） | `mobile/lib/ui/ai_theme.dart`（`ThemeData` / `ColorScheme`） |
+| 移动端（Flutter） | `mobile/lib/ui/ai_theme.dart`（`ThemeData` / `ColorScheme` / `AiTokens` / `AiRadius` / `AiSpace`） |
 
 ## 文档索引
 
@@ -17,7 +17,6 @@
 - [04 跨页面模式](04-patterns.md)：空状态、加载、错误、动效。
 
 ## 记录约定
-
 1. **先定值，再定名。** 新颜色/间距先给出具体数值，再说明用途，避免「深一点的红」这种描述。
 2. **写清反例。** 只写「用 #F7F8FA 做背景」不够，要写「不要用 #FFFFFF 配 #000000」。
 3. **一套值走到底。** 同一视觉角色全端复用同一个值；要改就在本目录改，并同步改代码落点，不要就地硬编码。

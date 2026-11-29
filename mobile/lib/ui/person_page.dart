@@ -9,6 +9,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
 import 'chat_page.dart';
 import 'person_drawer.dart';
 
@@ -1020,6 +1021,8 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Widget _entryList() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final children = <Widget>[];
     if (_hasMore) {
       children.add(TextButton(onPressed: _loadOlder, child: const Text('更早')));
@@ -1029,10 +1032,18 @@ class _PersonPageState extends State<PersonPage>
       final label = _dayLabel(entry.at);
       if (label != day) {
         day = label;
+        // 日期分组用小号居中灰字，比一个「分组标题」更轻，不打断气泡节奏。
         children.add(
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Center(child: Text(label)),
+            padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
+            child: Center(
+              child: Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: AiTokens.of(context).muted,
+                ),
+              ),
+            ),
           ),
         );
       }
@@ -1051,34 +1062,56 @@ class _PersonPageState extends State<PersonPage>
               _publish();
             },
             child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 12),
-              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.symmetric(vertical: 4, horizontal: AiSpace.s2),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               constraints: const BoxConstraints(maxWidth: 420),
               decoration: BoxDecoration(
                 color: mine
-                    ? Theme.of(context).colorScheme.primaryContainer
-                    : Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
+                    ? scheme.primaryContainer
+                    : scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AiRadius.card),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    entry.kind == 'note'
-                        ? '自述'
-                        : mine
-                        ? '自己'
-                        : _name,
-                    style: Theme.of(context).textTheme.labelSmall,
+                  // 说话人和删除放在同一行：删除不该单独占一行、把每个气泡撑高。
+                  // 平时只露一个小号低对比图标，不抢正文注意力。
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.kind == 'note'
+                              ? '自述'
+                              : mine
+                              ? '自己'
+                              : _name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: mine
+                                ? scheme.onPrimaryContainer
+                                : AiTokens.of(context).muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 24,
+                        height: 18,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _deleteEntry(entry),
+                          iconSize: 14,
+                          color: AiTokens.of(context).muted,
+                          tooltip: '删除这条',
+                          icon: const Icon(Icons.delete_outline),
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(entry.text),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: IconButton(
-                      onPressed: () => _deleteEntry(entry),
-                      icon: const Icon(Icons.delete_outline, size: 16),
-                    ),
-                  ),
+                  const SizedBox(height: 1),
+                  Text(entry.text, style: theme.textTheme.bodyMedium?.copyWith(height: 1.5)),
                 ],
               ),
             ),
@@ -1130,7 +1163,7 @@ class _PersonPageState extends State<PersonPage>
   Widget _composer() {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s2, AiSpace.s1),
         child: Column(
           children: [
             // 「自己 / 对方 / 自述」是一个三选一，不是「开关 + 另一个开关」。
@@ -1194,61 +1227,109 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Widget _digestPane() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AiSpace.s2),
       children: [
         // 当前判断每轮都整篇注入模型，却一直看不见。放在摘要页顶部，
         // 可以核对「模型现在按什么标准在回这个人」。
         if (_current.trim().isNotEmpty) ...[
-          Card(
-            margin: const EdgeInsets.only(bottom: 16),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.psychology_outlined, size: 18),
-                      const SizedBox(width: 6),
-                      Text(
-                        '当前判断',
-                        style: Theme.of(context).textTheme.titleSmall,
+          // 用浅主色底代替默认 Card 的阴影：这是「重点提示」，不是可点的卡片。
+          Container(
+            margin: const EdgeInsets.only(bottom: AiSpace.s2),
+            padding: const EdgeInsets.all(AiSpace.s2),
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(AiRadius.card),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.psychology_outlined, size: 18, color: scheme.onPrimaryContainer),
+                    const SizedBox(width: 6),
+                    Text(
+                      '当前判断',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onPrimaryContainer,
                       ),
-                      const Spacer(),
-                      if (_organizing)
-                        Text(
-                          '整理中…',
-                          style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const Spacer(),
+                    if (_organizing)
+                      Text(
+                        '整理中…',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onPrimaryContainer,
                         ),
-                    ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AiSpace.s1),
+                SelectionArea(
+                  child: MarkdownBody(
+                    data: _current,
+                    styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                      p: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                        height: 1.6,
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  SelectionArea(child: MarkdownBody(data: _current)),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
         if (_canOrganize)
-          Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('还有原文没写进摘要'),
-              subtitle: const Text('整理之后，摘要末尾会多出一段。'),
-              trailing: TextButton(
-                onPressed: () {
-                  _setPane(PersonPane.consult);
-                  _organizePending = true;
-                  widget.controller.sendChat(
-                    '',
-                    person: _currentConsult(),
-                    organize: true,
-                  );
-                },
-                child: const Text('整理'),
-              ),
+          Container(
+            margin: const EdgeInsets.only(bottom: AiSpace.s2),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, 10, AiSpace.s1, 10),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(AiRadius.card),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_outlined, size: 20, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '还有原文没写进摘要',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '整理之后，摘要末尾会多出一段。',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonal(
+                  onPressed: () {
+                    _setPane(PersonPane.consult);
+                    _organizePending = true;
+                    widget.controller.sendChat(
+                      '',
+                      person: _currentConsult(),
+                      organize: true,
+                    );
+                  },
+                  child: const Text('整理'),
+                ),
+              ],
             ),
           ),
         SelectionArea(
@@ -1259,7 +1340,14 @@ class _PersonPageState extends State<PersonPage>
             _selectedPath = 'people/${widget.personId}/digest.md';
             _publish();
           },
-          child: MarkdownBody(data: _digest.isEmpty ? '还没有摘要' : _digest),
+          child: MarkdownBody(
+            data: _digest.isEmpty ? '还没有摘要' : _digest,
+            styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+              // 正文 16 / 行高 1.7：长文读起来才不挤（design/01 二·4）。
+              p: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
+              listBullet: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
+            ),
+          ),
         ),
       ],
     );
@@ -1270,7 +1358,7 @@ class _PersonPageState extends State<PersonPage>
   Widget _profilePane() {
     final showBar = _profileFocused || _profileDirty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s1),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1341,18 +1429,50 @@ class _PersonPageState extends State<PersonPage>
   Widget _consultPane() {
     final sessionId = _chatId ?? widget.controller.machine.currentSessionId;
     if (sessionId == null) {
+      final theme = Theme.of(context);
+      final scheme = theme.colorScheme;
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('还没有对话'),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _createChatAndOpen,
-              icon: const Icon(Icons.add),
-              label: const Text('新建对话'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AiSpace.s4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 空状态三行：淡色图标底 + 标题 + 一句下一步（design/04）。
+              Container(
+                width: 56,
+                height: 56,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.forum_outlined, size: 26, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: AiSpace.s2),
+              Text(
+                '还没有对话',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: AiSpace.s1),
+              Text(
+                '带着这个人的档案和摘要，开一条新对话。',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: AiTokens.of(context).muted,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: AiSpace.s2),
+              FilledButton.icon(
+                onPressed: _createChatAndOpen,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('新建对话'),
+              ),
+            ],
+          ),
         ),
       );
     }

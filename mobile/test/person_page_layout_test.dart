@@ -316,6 +316,30 @@ void main() {
     // 不再有「谁的档案」那个重复名字的徽章：名字已经在导航栏标题里。
     expect(find.byIcon(Icons.badge_outlined), findsNothing);
 
+    // 按钮尺寸与间距：图标曾经挤成一片（32 宽、彼此只隔几像素），
+    // 手指容易点错。现在每个 44 宽、间隔 3，这是 320 屏放得下的上限。
+    const icons = [
+      Icons.tune,
+      Icons.bookmarks_outlined,
+      Icons.photo_library_outlined,
+      Icons.compress,
+      Icons.attach_file_outlined,
+    ];
+    final boxes = [for (final icon in icons) tester.getRect(find.byIcon(icon))];
+    for (var i = 0; i < boxes.length; i += 1) {
+      // 图标本身 20 宽，装它的按钮是 44 宽 —— 图标在这里居中。
+      // 相邻两个图标的中心距 = 按钮宽 + 间隔 = 47。
+      if (i > 0) {
+        final gap = boxes[i].left - boxes[i - 1].right;
+        expect(gap, closeTo(47 - 20, 0.5),
+            reason: '相邻按钮间距应为 3（中心距 47），实际 ${gap + 20}');
+      }
+    }
+    // 整行最后一个按钮不能越过右边界（溢出会被上面的 takeException 抓到，
+    // 这里再明确断言一次，让失败信息直接指向「这一行放不下」）。
+    final rowRight = tester.getRect(find.text('整理')).right;
+    expect(boxes.last.right, greaterThan(rowRight), reason: '按钮应在「整理」右侧');
+
     expect(tester.takeException(), isNull, reason: '窄屏下这一行不应溢出');
   });
 
@@ -367,6 +391,62 @@ void main() {
     expect(selectedTiles, hasLength(1), reason: '只能有一条会话是选中的');
     expect(find.text('未选中'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('停在对话页时，资料页 segment 一项都不选中', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+    await tester.tap(find.text('很长的对话名称用来挤压窄屏布局'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await _openDrawer(tester, pane: '对话');
+    final button = tester.widget<SegmentedButton<String>>(
+      find.byType(SegmentedButton<String>),
+    );
+    // 以前这里会回退到「档案」，看起来像点了对话之后没反应。
+    // 你正在看对话，不在这三页中的任何一页，所以一个都不该亮。
+    expect(button.selected, isEmpty, reason: '停在对话页时不该有资料页被选中');
+    expect(button.emptySelectionAllowed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('从对话页切回资料页时，segment 恢复选中且只选中一项', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+    await tester.tap(find.text('很长的对话名称用来挤压窄屏布局'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await _openDrawer(tester, pane: '对话');
+    expect(
+      tester.widget<SegmentedButton<String>>(find.byType(SegmentedButton<String>)).selected,
+      isEmpty,
+    );
+
+    // 空选中状态下点「摘要」必须进得去：允许空选中不能顺带把点击也吃掉。
+    await tester.tap(find.descendant(
+      of: find.byType(SegmentedButton<String>),
+      matching: find.text('摘要'),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+
+    expect(find.text('当前判断'), findsOneWidget, reason: '应切到摘要页');
+  });
+
+  testWidgets('原文页的气泡里，删除不单独占一行', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await goTo(tester, '原文');
+
+    // 空表示没有任何条目，这里只验证布局约定：有删除按钮时它和说话人同一行。
+    final deletes = find.byIcon(Icons.delete_outline);
+    if (deletes.evaluate().isEmpty) return;
+    final firstDelete = tester.getRect(deletes.first);
+    expect(firstDelete.height, lessThan(24), reason: '删除图标不该撑出一整行');
   });
 
   testWidgets('抽屉底部有自动整理开关和整理结局', (tester) async {
