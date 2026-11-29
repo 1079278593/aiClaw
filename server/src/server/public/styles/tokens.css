@@ -1,20 +1,38 @@
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding:0; }
 
 
     :root {
       --md-font-family: system-ui, -apple-system, sans-serif;
-      --md-font-size: 14px;
+      --md-font-size: 15px;
       --bg: #eee8d5;
       --bg2: #e4decb;
       --bg3: #f4eedc;
       --bg4: #e8e1ce;
       --border: #c3bead;
       --border-strong: #aaa590;
+      /* --line / --surface-2 原来只被用、从没被定义（15 + 12 处），
+         深色主题下会落回写死的浅色兜底值，边框和底色直接破图。
+         这里补成真正的角色变量。 */
+      --line: #cdc7b5;
+      --surface-2: #e8e2cf;
+      --surface-3: #ddd6c1;
+      --bg-surface: #f4eedc;
+      --bg-elevated: #faf4e4;
+      --toolbar-menu-bg: #ddd6c1;
+      --toolbar-menu-selected-bg: #d3cbb5;
+      --empty-state-icon-bg: #e4decb;
+      --hover-bg: rgba(86, 92, 101, 0.08);
+      --send-btn-disabled-bg: #b9baa9;
+      --send-btn-disabled-text: #6c7069;
+      --warning: #b8860b;
+      --warning-soft: #fdf3d8;
       --resize-divider: rgba(195, 190, 173, 0.58);
       --text: #565c65;
       --text1: #414750;
       --text2: #626975;
-      --muted: #85877f;
+      /* 辅助文字按「压在最亮容器 #faf4e4 上 >=4.5」定值。
+         原来 #85877f 只有 3.31，时间戳一类小字发虚。 */
+      --muted: #6e6f68;
       --accent: #d9772b;
       --accent-text: #ffffff;
       --accent-soft: #fbe9d7;
@@ -59,12 +77,20 @@
       --bg3: #ffffff;
       --bg4: #fafafa;
       --border: #e6e8eb;
-      --border-strong: #d1d5db;
+      --border-strong: #cfd4dc;
+      --line: #eceef1;
+      --surface-2: #f6f7f9;
+      --surface-3: #f1f3f6;
+      --bg-surface: #ffffff;
+      --bg-elevated: #ffffff;
+      --toolbar-menu-bg: #ffffff;
+      --warning: #b45309;
+      --warning-soft: #fef3c7;
       --resize-divider: rgba(209, 213, 219, 0.65);
       --text: #4b5563;
       --text1: #1f2937;
       --text2: #374151;
-      --muted: #9ca3af;
+      --muted: #6b7280;
       --accent: #2457e6;
       --accent-text: #ffffff;
       --accent-soft: #eef3ff;
@@ -110,12 +136,20 @@
       --bg3: #2c2c2c;
       --bg4: #303030;
       --border: #4a4a4a;
-      --border-strong: #626262;
+      --border-strong: #757575;
+      --line: #3a3a3a;
+      --surface-2: #262626;
+      --surface-3: #303030;
+      --bg-surface: #262626;
+      --bg-elevated: #303030;
+      --toolbar-menu-bg: #2c2c2c;
+      --warning: #e8c07d;
+      --warning-soft: #3a2f1c;
       --resize-divider: rgba(74, 74, 74, 0.7);
       --text: #d8d8d8;
       --text1: #f2f2f2;
       --text2: #b8b8b8;
-      --muted: #7d7d7d;
+      --muted: #9e9e9e;
       --accent: #e6e6e6;
       --accent-text: #202020;
       --accent-soft: #333333;
@@ -153,245 +187,4 @@
       --md-code-inline-bg: rgba(230, 230, 230, 0.12);
       --md-th-bg: rgba(41, 41, 41, 0.9);
       --danger-hover-bg: rgba(224, 138, 138, 0.14);
-    }
-
-    body {
-      background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      overflow: hidden;
-    }
-
-
-    button, textarea {
-      font: inherit;
-    }
-
-
-    .bullet-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--bullet-dot);
-      display: inline-block;
-      flex-shrink: 0;
-    }
-
-
-    .tool-block.done .bullet-dot {
-      background: var(--success);
-    }
-
-
-    .tool-block.error .bullet-dot {
-      background: var(--danger);
-    }
-
-
-    #sidebar {
-      width: var(--sidebar-width, 240px);
-      min-width: 100px;
-      max-width: 240px;
-      background: var(--bg2);
-      display: flex;
-      flex-direction: column;
-    }
-
-
-    #sidebar-resize {
-      width: 6px;
-      cursor: col-resize;
-      flex: 0 0 6px;
-      background: linear-gradient(to right, transparent 0, transparent 2px,
-        var(--resize-divider) 2px, var(--resize-divider) 4px, transparent 4px);
-    }
-
-    #sidebar-resize:hover,
-    #sidebar-resize.dragging {
-      background: linear-gradient(to right, transparent 0, transparent 2px,
-        var(--accent) 2px, var(--accent) 4px, transparent 4px);
-    }
-
-
-    #sidebar-header {
-      padding: 16px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-
-    #sidebar-header h1 {
-      font-size: 16px;
-      font-weight: 600;
-      color: var(--accent);
-    }
-
-
-    #new-session-btn {
-      background: var(--accent);
-      color: var(--accent-text);
-      border: 1px solid var(--accent);
-      border-radius: 8px;
-      padding: 5px 10px;
-      font-size: 13px;
-      cursor: pointer;
-      transition: background 0.15s;
-      box-shadow: 0 2px 8px rgba(38, 139, 210, 0.18);
-    }
-
-    #new-session-btn:hover { background: var(--accent-hover); }
-
-
-    #session-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px;
-    }
-
-
-    .session-item {
-      padding: 10px 12px;
-      border-radius: 10px;
-      cursor: pointer;
-      margin-bottom: 4px;
-      border: 1px solid transparent;
-      transition: border-color 0.1s, background 0.1s;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .session-item:hover {
-      background: transparent;
-      border-color: rgba(185, 173, 143, 0.4);
-    }
-
-    .session-item.active {
-      background: var(--bg3);
-      border-color: var(--border);
-      box-shadow: inset 3px 0 0 var(--accent);
-    }
-
-    .session-item-content { flex: 1; min-width: 0; }
-
-
-    .session-delete-btn {
-      flex-shrink: 0;
-      opacity: 0;
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--muted);
-      cursor: pointer;
-      width: 24px;
-      height: 24px;
-      border-radius: 7px;
-      font-size: 14px;
-      line-height: 1;
-    }
-
-    .session-item:hover .session-delete-btn { opacity: 1; }
-
-    .session-delete-btn:hover {
-      border-color: var(--border);
-      color: var(--danger);
-      background: var(--danger-soft);
-    }
-
-
-    .session-title {
-      font-size: 13px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-
-    .session-meta {
-      font-size: 11px;
-      color: var(--text2);
-      margin-top: 2px;
-    }
-
-
-    #sidebar-settings {
-      padding: 8px 12px;
-      position: relative;
-    }
-
-
-    #settings-btn {
-      background: transparent;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      width: 30px;
-      height: 30px;
-      cursor: pointer;
-      font-size: 20px;
-      line-height: 30px;
-      padding: 0;
-      color: var(--text);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #settings-btn:hover { background: var(--bg3); }
-
-
-    .settings-dropdown {
-      position: absolute;
-      bottom: 100%;
-      left: 8px;
-      margin-bottom: 4px;
-      width: 140px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.1);
-      z-index: 40;
-      display: none;
-      overflow: visible;
-    }
-
-    .settings-dropdown.open { display: block; }
-
-
-    .settings-category {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 9px 12px;
-      cursor: default;
-      font-size: 13px;
-      color: var(--text);
-      position: relative;
-      border-radius: 8px;
-      user-select: none;
-    }
-
-    .settings-category:hover {
-      background: var(--bg2);
-    }
-
-
-    .settings-arrow {
-      font-size: 16px;
-      color: var(--muted);
-    }
-
-
-    .settings-submenu {
-      position: absolute;
-      left: 100%;
-      top: 0;
-      width: 130px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.1);
-      display: none;
-      overflow: hidden;
     }

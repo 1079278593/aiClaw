@@ -1,6 +1,15 @@
-/* Product-level visual system and component refinements. */
+/* Product-level visual system and component refinements.
+ *
+ * 颜色只在这里**引用**，不在这里定义。
+ *
+ * 以前 tokens.css 和本文件各写一遍颜色（daylight 冲突 15 个、monochrome 5 个），
+ * 本文件后加载所以生效，改 tokens.css 不生效——这就是文档里标的「高危」问题。
+ * 现在 tokens.css 是颜色的唯一来源，本文件只放排版 / 间距 / 圆角 / 阴影，
+ * 以及少量「组件级」的派生色（它们引用了角色变量）。
+ */
 :root {
   --md-font-size: 15px;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-xs: 12px;
   --text-sm: 13px;
   --text-base: 15px;
@@ -20,9 +29,13 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
-  --radius-sm: 6px;
+  /* 圆角四档，取自 design/01-foundations.md 第四节：
+     小元素 / 标签 8、按钮 10、卡片 14、弹窗 20。
+     以前是 6/10/16，和规范对不上，而且各文件还散着 17 种裸值。 */
+  --radius-sm: 8px;
   --radius-md: 10px;
-  --radius-lg: 16px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-full: 999px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
@@ -31,44 +44,14 @@
   --rail-default-width: clamp(280px, 30vw, 420px);
   --rail-collapsed-width: 44px;
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
-  --bg-surface: #f4eedc;
-  --bg-elevated: #faf4e4;
-  --toolbar-menu-bg: #ddd6c1;
-  --toolbar-menu-selected-bg: #d3cbb5;
-  --empty-state-icon-bg: #e4decb;
-  --hover-bg: rgba(86, 92, 101, 0.08);
-  --send-btn-disabled-bg: #b9baa9;
-  --send-btn-disabled-text: #6c7069;
 }
 
 html[data-theme="daylight"] {
-  --bg: #ffffff;
-  --bg2: #f6f7f9;
-  --bg3: #ffffff;
-  --bg4: #f9fafb;
-  --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
-  --toolbar-menu-bg: #ffffff;
-  --toolbar-menu-selected-bg: #edf2ff;
-  --empty-state-icon-bg: #edf2ff;
-  --border: #e5e7eb;
-  --border-strong: #cfd4dc;
-  --text: #3f4754;
-  --text1: #171a21;
-  --text2: #5f6876;
-  --muted: #89919e;
-  --accent: #315ee7;
-  --accent-hover: #234bc8;
-  --accent-soft: #edf2ff;
-  --accent-text: #ffffff;
-  --send-btn-bg: #315ee7;
-  --send-btn-hover: #234bc8;
+  /* 颜色全部来自 tokens.css。这里只放 daylight 专有的组件派生色。 */
+  --toolbar-menu-selected-bg: var(--accent-soft);
+  --empty-state-icon-bg: var(--accent-soft);
   --send-btn-disabled-bg: #d1d5db;
   --send-btn-disabled-text: #7f8792;
-  --user-bg: #ebf5ff;
-  --assistant-bg: transparent;
-  --composer-bg: #ffffff;
-  --chat-header-bg: rgba(255, 255, 255, 0.88);
   --hover-bg: rgba(17, 24, 39, 0.055);
 }
 
@@ -78,21 +61,9 @@ html[data-theme="daylight"] .doc-entry.active {
 }
 
 html[data-theme="monochrome"] {
-  --bg: #202020;
-  --bg2: #181818;
-  --bg3: #2c2c2c;
-  --bg4: #303030;
-  --bg-surface: #2e2e2e;
-  --bg-elevated: #323232;
-  --toolbar-menu-bg: #2c2c2c;
-  --toolbar-menu-selected-bg: #383838;
+  /* 颜色全部来自 tokens.css。这里只放 monochrome 专有的组件派生色。 */
+  --toolbar-menu-selected-bg: var(--accent-soft);
   --empty-state-icon-bg: #333333;
-  --border: #4a4a4a;
-  --border-strong: #626262;
-  --text: #d5d5d5;
-  --text1: #f4f4f4;
-  --text2: #b7b7b7;
-  --muted: #858585;
   --send-btn-disabled-bg: #3c3c3c;
   --send-btn-disabled-text: #7d7d7d;
   --hover-bg: rgba(255, 255, 255, 0.065);
@@ -129,6 +100,16 @@ textarea {
 }
 button {
   -webkit-tap-highlight-color: transparent;
+  /* 全局兜底：浏览器默认按钮是「近白底 + 黑字」，在墨灰主题里
+     就是黑字压深底、完全看不见（#panel-docs / #panel-people /
+     #panel-reflections 三个切换按钮就是这样）。这里给出中性默认，
+     具体组件再各自覆盖底色和圆角。 */
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
 }
 button:focus-visible,
 select:focus-visible,
@@ -169,7 +150,7 @@ input:focus-visible {
   justify-content: center;
   width: 32px;
   height: 32px;
-  padding: 0;
+  padding:0;
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--text2);
@@ -207,11 +188,11 @@ input:focus-visible {
   display: none;
 }
 #sidebar-header {
-  padding: var(--space-4) var(--space-3) var(--space-3);
+  padding:var(--space-4) var(--space-3) var(--space-3);
   border: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px;
-  gap: var(--space-3) var(--space-2);
+  gap:var(--space-3) var(--space-2);
 }
 .sidebar-brand {
   display: flex;
@@ -238,8 +219,8 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-3);
+  gap:var(--space-2);
+  padding:0 var(--space-3);
   color: var(--accent-text);
   background: var(--accent);
   border: 1px solid var(--accent);
@@ -257,24 +238,24 @@ input:focus-visible {
   height: 16px;
 }
 #session-list {
-  padding: var(--space-1) var(--space-2) var(--space-3);
+  padding:var(--space-1) var(--space-2) var(--space-3);
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
 }
 .session-list-empty {
-  padding: var(--space-6) var(--space-3);
+  padding:var(--space-6) var(--space-3);
   color: var(--muted);
   font-size: var(--text-sm);
   text-align: center;
 }
 .session-item {
   min-height: 48px;
-  padding: var(--space-3) var(--space-3);
+  padding:var(--space-3) var(--space-3);
   margin-bottom: var(--space-1);
   border: 0;
   border-radius: var(--radius-md);
-  gap: var(--space-2);
+  gap:var(--space-2);
   transition:
     background 0.15s ease,
     color 0.15s ease;
@@ -299,12 +280,34 @@ input:focus-visible {
   font-size: 11px;
 }
 .session-delete-btn {
-  border: 0;
+  /* 原来这里是空的（只写了 border:0），尺寸 / 透明度 / 悬停变红这几条
+     只存在于已删除的 tokens.css 旧样式段里。补回，否则按钮会撑成默认大小、
+     常驻可见，悬停也没有危险色提示。 */
+  flex-shrink: 0;
+  opacity: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 1;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.session-item:hover .session-delete-btn {
+  opacity: 1;
+}
+.session-delete-btn:hover {
+  border-color: var(--border);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 #sidebar-settings {
   position: relative;
   margin-top: auto;
-  padding: var(--space-2) var(--space-3);
+  padding:var(--space-2) var(--space-3);
   display: flex;
 }
 #settings-btn,
@@ -323,7 +326,7 @@ input:focus-visible {
 }
 #status-bar {
   min-height: 42px;
-  padding: var(--space-2) var(--space-4) var(--space-3);
+  padding:var(--space-2) var(--space-4) var(--space-3);
   border: 0;
   color: var(--muted);
 }
@@ -341,8 +344,8 @@ input:focus-visible {
 #sidebar.collapsed #sidebar-header {
   display: flex;
   flex-direction: column;
-  padding: var(--space-2) 6px;
-  gap: var(--space-2);
+  padding:var(--space-2) 6px;
+  gap:var(--space-2);
 }
 #sidebar.collapsed .sidebar-brand,
 #sidebar.collapsed #new-session-btn,
@@ -369,21 +372,21 @@ input:focus-visible {
   order: -1;
 }
 #sidebar.collapsed #sidebar-settings {
-  padding: var(--space-2) 5px;
+  padding:var(--space-2) 4px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
 }
 #sidebar.collapsed #status-bar {
   justify-content: center;
-  padding: var(--space-3) 0;
+  padding:var(--space-3) 0;
 }
 
 /* Menus */
 .settings-dropdown {
   position: absolute;
   width: 172px;
-  padding: var(--space-1);
+  padding:var(--space-1);
   bottom: calc(100% + 6px);
   left: var(--space-2);
   margin: 0;
@@ -409,7 +412,7 @@ input:focus-visible {
 }
 .settings-category {
   border-radius: var(--radius-sm);
-  padding: 10px var(--space-3);
+  padding:8px var(--space-3);
   color: var(--text1);
 }
 .settings-category:hover {
@@ -419,14 +422,14 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap:var(--space-2);
 }
 .settings-toggle-row .toggle-wrap {
   margin: 0;
 }
 .settings-submenu {
   width: 148px;
-  padding: var(--space-1);
+  padding:var(--space-1);
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
@@ -470,7 +473,7 @@ input:focus-visible {
   font: inherit;
   cursor: pointer;
   border-radius: var(--radius-sm);
-  padding: 10px var(--space-3);
+  padding:8px var(--space-3);
   color: var(--text1);
 }
 .settings-action:hover,
@@ -481,7 +484,7 @@ input:focus-visible {
   display: none;
 }
 .settings-version {
-  padding: 8px var(--space-3) 6px;
+  padding:8px var(--space-3) 6px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -499,7 +502,7 @@ input:focus-visible {
   z-index: 20;
   align-items: center;
   justify-content: center;
-  padding: var(--space-5);
+  padding:var(--space-5);
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -521,12 +524,12 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  gap:var(--space-3);
+  padding:var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
 }
 #account-panel .panel-scroll-body {
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  padding:var(--space-4) var(--space-5) var(--space-5);
 }
 .account-note,
 .account-status {
@@ -549,7 +552,7 @@ input:focus-visible {
   z-index: 20;
   align-items: center;
   justify-content: center;
-  padding: var(--space-5);
+  padding:var(--space-5);
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -571,18 +574,18 @@ input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  gap:var(--space-3);
+  padding:var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
 }
 #context-panel .panel-scroll-body {
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  padding:var(--space-4) var(--space-5) var(--space-5);
 }
 .context-summary {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
+  gap:var(--space-2);
+  padding:12px 14px;
   margin: 12px 0 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -591,7 +594,7 @@ input:focus-visible {
 .context-total {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap:var(--space-2);
 }
 .context-total strong {
   font-size: 24px;
@@ -603,7 +606,7 @@ input:focus-visible {
 }
 .context-meter {
   height: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--border);
   overflow: hidden;
 }
@@ -626,12 +629,12 @@ input:focus-visible {
 .context-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap:var(--space-3);
 }
 .context-item {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
+  padding:12px 14px;
   background: var(--bg);
 }
 .context-item.over {
@@ -641,7 +644,7 @@ input:focus-visible {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap:var(--space-2);
 }
 .context-item-head strong {
   display: block;
@@ -657,14 +660,14 @@ input:focus-visible {
 .context-item-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap:var(--space-1);
   justify-content: flex-end;
 }
 .context-badge {
   font-size: 11px;
   line-height: 1.5;
-  padding: 1px 7px;
-  border-radius: 999px;
+  padding:1px 8px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border);
   color: var(--muted);
   white-space: nowrap;
@@ -684,7 +687,7 @@ input:focus-visible {
 .context-item-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap:var(--space-2);
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -700,7 +703,7 @@ input:focus-visible {
   min-height: 120px;
   max-height: 320px;
   resize: vertical;
-  padding: 10px;
+  padding:8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -722,7 +725,7 @@ input:focus-visible {
   margin: 0;
   max-height: 200px;
   overflow: auto;
-  padding: 10px;
+  padding:8px;
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm);
   color: var(--text2);
@@ -733,7 +736,7 @@ input:focus-visible {
 .context-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap:var(--space-2);
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
@@ -744,7 +747,7 @@ input:focus-visible {
   background: var(--bg);
   color: var(--text1);
   cursor: pointer;
-  padding: 8px 14px;
+  padding:8px 14px;
   font: inherit;
 }
 .context-actions button:disabled {
@@ -757,7 +760,7 @@ input:focus-visible {
 .account-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap:6px;
   margin: 12px 0;
 }
 .account-field input,
@@ -766,17 +769,19 @@ input:focus-visible {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding:8px 8px;
   background: var(--bg);
   color: var(--text1);
   font: inherit;
 }
 .account-secret {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
 }
 .account-secret button,
-#account-save {
+#account-save,
+#account-rotate,
+#account-rotate-copy {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -786,6 +791,18 @@ input:focus-visible {
 }
 #account-save {
   margin-top: 8px;
+}
+/* 「轮换访问令牌」这两个按钮之前完全没样式，露出浏览器原生按钮
+   （近白底 + 黑字），在墨灰主题里是一块刺眼的白块。 */
+#account-rotate {
+  margin: 8px 0;
+}
+#account-rotate:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#account-rotate-copy {
+  flex-shrink: 0;
 }
 .account-field small {
   color: var(--text2);
@@ -803,7 +820,7 @@ input:focus-visible {
 }
 #account-rotate-result {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
   margin-top: 8px;
 }
 #account-rotate-result[hidden] {
@@ -813,7 +830,7 @@ input:focus-visible {
   flex: 1;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding:8px 8px;
   background: var(--bg);
   color: var(--text1);
   font: inherit;
@@ -824,9 +841,9 @@ input:focus-visible {
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap:var(--space-3);
   min-height: 60px;
-  padding: var(--space-3) var(--space-5);
+  padding:var(--space-3) var(--space-5);
   background: var(--chat-header-bg);
   border-color: var(--border);
   backdrop-filter: blur(14px);
@@ -834,7 +851,7 @@ input:focus-visible {
 #chat-meta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap:var(--space-2);
   min-width: 0;
   max-width: calc(50% - 70px);
 }
@@ -847,7 +864,7 @@ input:focus-visible {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 0;
+  gap:0;
   margin-left: auto;
 }
 #token-display {
@@ -855,7 +872,7 @@ input:focus-visible {
   align-items: center;
   height: 32px;
   margin-left: 4px;
-  padding: 0 2px;
+  padding:0 2px;
   color: var(--text2);
   font-size: 12px;
   line-height: 1;
@@ -869,7 +886,7 @@ input:focus-visible {
   align-items: center;
   height: 32px;
   margin-left: 8px;
-  padding: 0 2px;
+  padding:0 2px;
   color: var(--text2);
   font-size: 12px;
   line-height: 1;
@@ -900,8 +917,8 @@ input:focus-visible {
   color: var(--text1);
 }
 #messages {
-  padding: var(--space-8) var(--conversation-inline-padding);
-  gap: var(--space-6);
+  padding:var(--space-8) var(--conversation-inline-padding);
+  gap:var(--space-6);
   transition: opacity 0.15s ease;
 }
 .message,
@@ -919,7 +936,7 @@ input:focus-visible {
 .message.user .message-bubble {
   width: auto;
   max-width: 100%;
-  padding: 11px 15px;
+  padding:12px 16px;
   background: var(--user-bg);
   border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
@@ -952,7 +969,7 @@ input:focus-visible {
   bottom: 7px;
   min-width: 46px;
   height: 26px;
-  padding: 0 8px;
+  padding:0 8px;
   border: 1px solid color-mix(in srgb, var(--text1) 65%, transparent);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--text1) 85%, var(--bg3) 15%);
@@ -993,7 +1010,7 @@ html[data-theme="monochrome"] .user-message-toggle:hover {
   flex-direction: column;
   align-items: flex-start;
   align-self: flex-start;
-  gap: 6px;
+  gap:6px;
   margin-top: var(--space-1);
   max-width: 100%;
 }
@@ -1003,9 +1020,9 @@ html[data-theme="monochrome"] .user-message-toggle:hover {
   justify-content: center;
   width: 18px;
   height: 18px;
-  padding: 0;
+  padding:0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
   opacity: 0.6;
@@ -1034,9 +1051,9 @@ html[data-theme="monochrome"] .user-message-toggle:hover {
 .message-reference-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap:var(--space-2);
   max-width: min(100%, 720px);
-  padding: var(--space-3) var(--space-4);
+  padding:var(--space-3) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--bg3) 75%, transparent);
@@ -1050,7 +1067,7 @@ html[data-theme="monochrome"] .user-message-toggle:hover {
 .message-reference-row {
   display: flex;
   align-items: flex-start;
-  gap: 4px;
+  gap:var(--space-1);
   min-width: 0;
 }
 .message-reference-label {
@@ -1076,7 +1093,7 @@ html[data-theme="monochrome"] .user-message-toggle:hover {
   padding-right: 52px;
 }
 .message.assistant .message-bubble {
-  padding: 0;
+  padding:0;
   color: var(--text);
 }
 .message.message-new {
@@ -1123,7 +1140,7 @@ html[data-theme="monochrome"] .user-message-toggle:hover {
   font-weight: var(--weight-bold);
 }
 .markdown-body pre {
-  padding: var(--space-4);
+  padding:var(--space-4);
   border-radius: var(--radius-md);
 }
 #doc-preview-content.markdown-body blockquote {
@@ -1161,7 +1178,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap:var(--space-2);
 }
 .empty-state-icon,
 #empty-state .icon {
@@ -1192,7 +1209,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 
 /* Composer */
 #input-area {
-  padding: var(--space-3) var(--conversation-inline-padding) var(--space-5);
+  padding:var(--space-3) var(--conversation-inline-padding) var(--space-5);
 }
 #composer {
   width: 100%;
@@ -1211,7 +1228,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 #message-input {
   min-height: 64px;
-  padding: var(--space-4) var(--space-4) var(--space-3);
+  padding:var(--space-4) var(--space-4) var(--space-3);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 #message-input::placeholder {
@@ -1219,19 +1236,19 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 #composer-toolbar {
   min-height: 48px;
-  padding: 6px var(--space-2) var(--space-2);
+  padding:6px var(--space-2) var(--space-2);
   border-top: 1px solid var(--border);
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  gap: var(--space-2);
+  gap:var(--space-2);
 }
 .composer-left,
 .composer-right {
-  gap: 6px;
+  gap:6px;
 }
 .composer-action-btn {
   width: 32px;
   height: 32px;
-  padding: 0;
+  padding:0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1253,7 +1270,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   width: 32px;
   height: 32px;
   min-width: 32px;
-  padding: 0;
+  padding:0;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -1281,9 +1298,9 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   min-width: 92px;
   max-width: 150px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--bg4);
-  padding: 0 var(--space-2);
+  padding:0 var(--space-2);
 }
 .toolbar-select-value {
   min-width: 0;
@@ -1307,7 +1324,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   width: max-content;
   min-width: 100%;
   max-width: min(300px, calc(100vw - 32px));
-  padding: 4px;
+  padding:4px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--toolbar-menu-bg);
@@ -1317,7 +1334,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 .toolbar-menu-control.open .toolbar-select-menu {
   display: grid;
-  gap: 2px;
+  gap:2px;
 }
 .toolbar-select-option {
   width: 100%;
@@ -1329,7 +1346,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   color: var(--text2);
   cursor: pointer;
   font: inherit;
-  padding: 6px var(--space-2);
+  padding:6px var(--space-2);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1344,7 +1361,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   color: var(--text1);
 }
 .toolbar-menu-group-title {
-  padding: 6px var(--space-2) 2px;
+  padding:6px var(--space-2) 2px;
   font-size: 11px;
   font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
@@ -1355,9 +1372,9 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap:var(--space-2);
   min-height: 32px;
-  padding: 6px var(--space-2);
+  padding:6px var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--text2);
   cursor: default;
@@ -1377,7 +1394,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   z-index: 31;
   display: none;
   width: 190px;
-  padding: 4px;
+  padding:4px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--toolbar-menu-bg);
@@ -1460,8 +1477,8 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 /* File browsing and preview share a single continuous rail surface. */
 #doc-browser {
-  padding: 0;
-  gap: 0;
+  padding:0;
+  gap:0;
 }
 #doc-columns,
 #doc-preview-panel {
@@ -1471,7 +1488,9 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 #doc-columns {
   grid-template-columns:
-    minmax(80px, var(--doc-column-1-width, 1fr))
+    /* 原来是 var(--doc-column-1-width, 1fr)，但这个变量全仓没有任何地方设置，
+       兜底值一直在生效——等于写了段没人能改的死代码。直接写实值。 */
+    minmax(80px, 1fr)
     8px
     minmax(80px, 1fr);
 }
@@ -1542,8 +1561,8 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 #doc-root-tabs {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
-  padding: 6px 8px;
+  gap:var(--space-1);
+  padding:6px 8px;
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
@@ -1642,20 +1661,20 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 #doc-preview-toolbar {
   height: 34px;
   min-height: 34px;
-  padding: 4px var(--space-2);
+  padding:4px var(--space-2);
 }
 #doc-preview-toolbar .lucide {
   width: 16px;
   height: 16px;
 }
 .doc-toolbar-actions {
-  gap: var(--space-1);
+  gap:var(--space-1);
 }
 #doc-refresh-btn,
 #doc-edit-btn {
   width: 26px;
   height: 26px;
-  padding: 0;
+  padding:0;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1688,7 +1707,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 /* Preview and chat share the column below the document header. */
 #chat-content {
   --conversation-content-max-width: 810px;
-  --conversation-inline-padding: clamp(16px, 2vw, 32px);
+  --conversation-inline-padding:clamp(16px, 2vw, 32px);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1742,7 +1761,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 #help-modal.open {
   align-items: center;
   justify-content: center;
-  padding: var(--space-5);
+  padding:var(--space-5);
 }
 #usage-panel,
 #knowledge-panel,
@@ -1775,7 +1794,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 #help-panel {
   width: min(800px, calc(100vw - 40px));
   max-height: min(720px, calc(100vh - 40px));
-  padding: 0;
+  padding:0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1785,7 +1804,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 #experts-panel {
   width: min(800px, calc(100vw - 40px));
   max-height: min(720px, calc(100vh - 40px));
-  padding: 0;
+  padding:0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1801,9 +1820,9 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap:var(--space-3);
   margin-bottom: 0;
-  padding: var(--space-4) var(--space-5);
+  padding:var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
 }
@@ -1811,7 +1830,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: var(--space-3);
+  gap:var(--space-3);
 }
 .modal-title-icon {
   width: 32px;
@@ -1853,7 +1872,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   color: var(--text2);
 }
 #knowledge-panel .panel-scroll-body {
-  padding: var(--space-5);
+  padding:var(--space-5);
 }
 #git-sync-panel {
   width: min(560px, calc(100vw - 40px));
@@ -1865,8 +1884,8 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  gap:var(--space-3);
+  padding:var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
 }
@@ -1887,11 +1906,11 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   background: var(--danger-soft);
 }
 .git-sync-panel-body {
-  padding: var(--space-5);
+  padding:var(--space-5);
   overflow-y: auto;
 }
 .git-sync-status-card {
-  padding: var(--space-3) var(--space-4);
+  padding:var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -1901,7 +1920,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap:var(--space-4);
   color: var(--muted);
   font-size: var(--text-xs);
 }
@@ -1924,7 +1943,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 .git-sync-state {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap:var(--space-2);
 }
 .git-sync-state::before {
   width: 8px;
@@ -1949,7 +1968,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 .git-sync-operations {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+  gap:var(--space-3);
   margin-top: var(--space-4);
 }
 .git-sync-operation {
@@ -1957,8 +1976,8 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-4);
+  gap:var(--space-2);
+  padding:var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   color: var(--muted);
@@ -1975,13 +1994,13 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 .git-sync-operation-head {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap:var(--space-2);
   color: var(--text1);
   font-size: var(--text-sm);
 }
 .git-sync-operation code {
   margin-top: auto;
-  padding: 2px 6px;
+  padding:2px 6px;
   border-radius: var(--radius-sm);
   color: var(--text2);
   background: var(--bg3);
@@ -2000,8 +2019,8 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
+  gap:var(--space-3);
+  padding:var(--space-2) var(--space-3);
   color: var(--text1);
   background: var(--bg-surface);
   font-size: var(--text-xs);
@@ -2021,7 +2040,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 .git-sync-result pre {
   max-height: 160px;
   margin: 0;
-  padding: var(--space-3);
+  padding:var(--space-3);
   overflow: auto;
   color: var(--text2);
   background: var(--bg-surface);
@@ -2041,7 +2060,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   .git-sync-operations { grid-template-columns: 1fr; }
 }
 #knowledge-list {
-  gap: var(--space-3);
+  gap:var(--space-3);
 }
 #usage-close-btn:hover,
 #knowledge-close-btn:hover,
@@ -2049,7 +2068,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   background: var(--danger-soft);
 }
 .help-content {
-  padding: var(--space-5) var(--space-6) var(--space-6);
+  padding:var(--space-5) var(--space-6) var(--space-6);
   overflow-y: auto;
   color: var(--text2);
   font-size: var(--text-sm);
@@ -2068,7 +2087,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 .help-content h2 {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap:var(--space-2);
   margin: var(--space-8) 0 var(--space-4);
   color: var(--text1);
   font-size: 16px;
@@ -2118,7 +2137,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   font-weight: var(--weight-semibold);
 }
 .help-content code {
-  padding: 1px 5px;
+  padding:1px 4px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg4);
@@ -2164,19 +2183,19 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 .usage-tab,
 .usage-range-btn,
 .usage-metric-toggle {
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 #usage-modal.open {
   align-items: center;
   justify-content: center;
-  padding: var(--space-5);
+  padding:var(--space-5);
 }
 #usage-panel {
   width: min(1040px, calc(100vw - 40px));
   height: min(760px, calc(100vh - 40px));
   max-height: min(760px, calc(100vh - 40px));
-  padding: 0;
+  padding:0;
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -2185,9 +2204,9 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap:var(--space-4);
   margin-bottom: 0;
-  padding: var(--space-4) var(--space-5);
+  padding:var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
 }
@@ -2208,17 +2227,17 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 .usage-header-actions {
   flex: 0 0 auto;
-  gap: var(--space-3);
+  gap:var(--space-3);
 }
 #usage-tabs,
 .usage-control-group {
-  gap: var(--space-1);
+  gap:var(--space-1);
 }
 .usage-tab,
 .usage-range-btn,
 .usage-metric-toggle {
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding:0 var(--space-3);
   border: 0;
   background: transparent;
   color: var(--text2);
@@ -2253,25 +2272,25 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
   color: var(--text2);
 }
 .usage-panel-body {
-  padding: var(--space-5) var(--space-6) var(--space-6);
+  padding:var(--space-5) var(--space-6) var(--space-6);
   /* 预留滚动条槽位，避免滚动条出现/消失导致内容宽度变化、图例重新换行 */
   scrollbar-gutter: stable;
 }
 .usage-toolbar {
   justify-content: space-between;
-  gap: var(--space-4);
+  gap:var(--space-4);
   margin-bottom: var(--space-5);
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--border);
 }
 .usage-empty-state {
   min-height: 260px;
-  padding: var(--space-6) 0;
+  padding:var(--space-6) 0;
 }
 .usage-charts-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  gap:var(--space-5);
 }
 .usage-chart-section {
   min-width: 0;
@@ -2288,20 +2307,20 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 .usage-chart {
   height: 180px;
-  padding: 0 var(--space-3);
+  padding:0 var(--space-3);
 }
 .usage-chart-bar-segment {
   border-left: 1px solid color-mix(in srgb, var(--bg-elevated) 45%, transparent);
   border-right: 1px solid color-mix(in srgb, var(--bg-elevated) 45%, transparent);
 }
 .usage-legend {
-  gap: var(--space-3);
+  gap:var(--space-3);
   margin-top: var(--space-5);
   padding-top: var(--space-3);
   border-top: 1px solid var(--border);
 }
 .usage-legend-item {
-  gap: var(--space-2);
+  gap:var(--space-2);
   color: var(--text2);
 }
 .usage-legend-swatch {
@@ -2321,7 +2340,7 @@ html[data-theme="monochrome"] #doc-preview-content.markdown-body blockquote {
 }
 #usage-table th,
 #usage-table td {
-  padding: var(--space-3) var(--space-4);
+  padding:var(--space-3) var(--space-4);
 }
 #usage-table th {
   color: var(--muted);
@@ -2369,7 +2388,7 @@ html[data-theme="light"] #usage-table tfoot th {
 
 @media (max-width: 720px) {
   #usage-modal.open {
-    padding: var(--space-3);
+    padding:var(--space-3);
   }
   #usage-panel {
     width: min(100%, calc(100vw - 24px));
@@ -2377,10 +2396,10 @@ html[data-theme="light"] #usage-table tfoot th {
     max-height: calc(100vh - 24px);
   }
   #usage-panel-header {
-    padding: var(--space-3) var(--space-4);
+    padding:var(--space-3) var(--space-4);
   }
   .usage-panel-body {
-    padding: var(--space-4);
+    padding:var(--space-4);
   }
   .usage-tab,
   .usage-range-btn,
@@ -2422,7 +2441,7 @@ html[data-theme="light"] #usage-table tfoot th {
     max-width: calc(50% - 62px);
   }
   #chat-actions {
-    gap: 4px;
+    gap:var(--space-1);
   }
   .header-icon-btn {
     width: 30px;
@@ -2438,7 +2457,7 @@ html[data-theme="light"] #usage-table tfoot th {
     max-width: calc(50% - 55px);
   }
   #chat-actions {
-    gap: 2px;
+    gap:2px;
   }
   .header-icon-btn {
     width: 28px;
@@ -2471,8 +2490,8 @@ html[data-theme="light"] #usage-table tfoot th {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 4px;
-  border-radius: var(--radius-sm, 4px);
+  padding:0 4px;
+  border-radius: var(--radius-sm, var(--radius-sm));
   background: var(--accent, #2563eb);
   color: #fff;
   font-size: 10px;
@@ -2480,7 +2499,7 @@ html[data-theme="light"] #usage-table tfoot th {
   pointer-events: none;
 }
 #experts-panel .panel-scroll-body {
-  padding: var(--space-4) var(--space-5);
+  padding:var(--space-4) var(--space-5);
   overflow-y: auto;
 }
 .experts-hint {
@@ -2492,13 +2511,13 @@ html[data-theme="light"] #usage-table tfoot th {
 #experts-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
 }
 .experts-item {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: 8px 10px;
+  gap:var(--space-2);
+  padding:8px 8px;
   border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--text1);
@@ -2528,7 +2547,7 @@ html[data-theme="light"] #usage-table tfoot th {
 }
 #experts-create-row {
   display: flex;
-  gap: var(--space-2);
+  gap:var(--space-2);
   margin-top: var(--space-4);
   padding-top: var(--space-4);
   border-top: 1px solid var(--border);
@@ -2536,7 +2555,7 @@ html[data-theme="light"] #usage-table tfoot th {
 #experts-create-input {
   flex: 1;
   min-width: 0;
-  padding: 7px 10px;
+  padding:8px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -2544,7 +2563,7 @@ html[data-theme="light"] #usage-table tfoot th {
   font-size: 13px;
 }
 #experts-create-btn {
-  padding: 7px 14px;
+  padding:8px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
@@ -2567,4 +2586,36 @@ html[data-theme="light"] #usage-table tfoot th {
 }
 .experts-status.is-error {
   color: var(--danger, #dc2626);
+}
+
+/* 以下四条原先是写在 tokens.css 里的（那份文件本该只放变量）。
+ * 正式样式文件里没有等价定义，删掉会直接丢样式，所以迁到这里。
+ */
+
+/* 流式输出 / 工具调用前的状态圆点，JS 里 render/streaming.js 会插入这个 class。 */
+.bullet-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bullet-dot);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.tool-block.done .bullet-dot {
+  background: var(--success);
+}
+.tool-block.error .bullet-dot {
+  background: var(--danger);
+}
+
+/* 会话列表项正文区：占满剩余宽度并允许标题省略号截断。 */
+.session-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 设置菜单右侧的小箭头。 */
+.settings-arrow {
+  font-size: 16px;
+  color: var(--muted);
 }

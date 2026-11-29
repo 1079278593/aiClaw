@@ -4,7 +4,7 @@
 
 
     .settings-option {
-      padding: 9px 12px;
+      padding:8px 12px;
       font-size: 13px;
       cursor: pointer;
       user-select: none;
@@ -54,13 +54,13 @@
 
 
     #status-bar {
-      padding: 10px 16px;
+      padding:8px 16px;
       border-top: 1px solid var(--border);
       font-size: 12px;
       color: var(--text2);
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap:6px;
     }
 
 
@@ -103,13 +103,13 @@
 
 
     #chat-header {
-      padding: 14px 20px;
+      padding:14px 20px;
       border-bottom: 1px solid var(--border);
       background: var(--chat-header-bg);
       display: flex;
       align-items: center;
       justify-content: flex-start;
-      gap: 12px;
+      gap:var(--space-3);
       flex-shrink: 0;
     }
 
@@ -131,8 +131,8 @@
       white-space: nowrap;
       display: none;
       line-height: 1;
-      padding: 4px 8px;
-      border-radius: 6px;
+      padding:4px 8px;
+      border-radius: var(--radius-sm);
       margin-right: 8px;
       transition: background 0.3s;
     }
@@ -143,8 +143,8 @@
       white-space: nowrap;
       display: none;
       line-height: 1;
-      padding: 4px 2px;
-      border-radius: 6px;
+      padding:4px 2px;
+      border-radius: var(--radius-sm);
       transition: opacity 0.4s;
     }
 
@@ -156,7 +156,7 @@
     #chat-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap:var(--space-2);
       flex-shrink: 0;
     }
 
@@ -164,7 +164,7 @@
     .header-icon-btn {
       width: 36px;
       height: 36px;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       border: 1px solid transparent;
       background: transparent;
       color: var(--text2);
@@ -190,12 +190,12 @@
       border: 1px solid var(--border);
       background: var(--image-btn-bg);
       color: var(--text2);
-      border-radius: 999px;
-      padding: 0 10px;
+      border-radius: var(--radius-full);
+      padding:0 8px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap:6px;
       font-size: 12px;
       white-space: nowrap;
     }
@@ -209,7 +209,7 @@
     }
 
     .toolbar-select {
-      padding: 0 10px;
+      padding:0 8px;
       outline: none;
     }
 
@@ -255,8 +255,8 @@
       display: flex;
       flex-direction: column;
       align-items: stretch;
-      padding: 0;
-      gap: 0;
+      padding:0;
+      gap:0;
       flex-shrink: 0;
       min-height: 0;
     }
@@ -265,10 +265,10 @@
     .rail-actions {
       display: flex;
       flex-direction: row;
-      gap: 8px;
+      gap:var(--space-2);
       flex-shrink: 0;
       background: var(--bg2);
-      padding: 14px 10px;
+      padding:14px 8px;
       border-bottom: 1px solid var(--border);
     }
 
@@ -288,9 +288,9 @@
       min-height: 0;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap:var(--space-2);
       flex: 1;
-      padding: 4px;
+      padding:4px;
     }
 
 
@@ -298,10 +298,10 @@
       min-height: 0;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0;
+      gap:0;
       flex: 0 0 28%;
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: var(--radius-lg);
       background: var(--bg2);
       overflow: hidden;
     }
@@ -327,10 +327,10 @@
     .doc-column-header {
       min-height: 36px;
       border-bottom: 1px solid rgba(185, 173, 143, 0.35);
-      padding: 8px 10px;
+      padding:8px 8px;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap:var(--space-2);
       color: var(--text2);
       font-size: 12px;
       font-weight: 650;
@@ -352,7 +352,7 @@
       color: var(--text2);
       cursor: pointer;
       font-size: 12px;
-      padding: 0;
+      padding:0;
       opacity: 0.9;
     }
 
@@ -366,10 +366,10 @@
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 6px;
+      padding:6px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap:var(--space-1);
     }
 
     .doc-entry {
@@ -377,14 +377,14 @@
       border-bottom: 1px solid var(--border);
       background: transparent;
       color: var(--text2);
-      padding: 8px 10px;
+      padding:8px 8px;
       border-radius: 0;
       text-align: left;
       cursor: pointer;
       font-size: 12px;
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap:6px;
       min-width: 0;
       width: 100%;
     }
@@ -416,10 +416,10 @@
     #doc-root-tabs {
       display: flex;
       flex-shrink: 0;
-      gap: 6px;
-      padding: 6px 8px;
+      gap:6px;
+      padding:6px 8px;
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: var(--radius-lg);
       background: var(--bg2);
     }
 
@@ -427,16 +427,16 @@
       flex: 0 1 auto;
       min-width: 0;
       border: none;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background: transparent;
       color: var(--text2);
       cursor: pointer;
       font-size: 12px;
       font-weight: 500;
-      padding: 5px 8px;
+      padding:4px 8px;
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap:var(--space-1);
     }
 
     .doc-root-tab:hover {
@@ -467,11 +467,11 @@
     #doc-tabs {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap:var(--space-1);
       flex: 0 0 auto;
       min-height: 36px;
       max-width: 100%;
-      padding: 4px 8px;
+      padding:4px 8px;
       overflow-x: auto;
       overflow-y: hidden;
       border-bottom: 1px solid var(--border);
@@ -481,17 +481,17 @@
     .doc-tab {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap:var(--space-1);
       min-width: 0;
       max-width: 180px;
       flex-shrink: 0;
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background: transparent;
       color: var(--text2);
       cursor: pointer;
       font-size: 12px;
-      padding: 4px 8px;
+      padding:4px 8px;
       white-space: nowrap;
     }
 
@@ -537,7 +537,7 @@
       justify-content: center;
       width: 16px;
       height: 16px;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       color: var(--muted);
       font-size: 0;
       line-height: 1;
@@ -555,7 +555,7 @@
 
 
     .doc-empty {
-      padding: 10px;
+      padding:8px;
       font-size: 12px;
       color: var(--muted);
     }
@@ -587,7 +587,7 @@
 
     #doc-preview-panel {
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: var(--radius-lg);
       background: var(--bg2);
       display: flex;
       flex-direction: column;
@@ -599,11 +599,11 @@
 
     #doc-preview-toolbar {
       border-bottom: 1px solid rgba(185, 173, 143, 0.35);
-      padding: 10px 12px;
+      padding:8px 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap:var(--space-2);
       flex-shrink: 0;
     }
 
@@ -614,7 +614,7 @@
       display: flex;
       flex-direction: row;
       align-items: center;
-      gap: 12px;
+      gap:var(--space-3);
     }
 
 
@@ -641,7 +641,7 @@
     .doc-toolbar-actions {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap:var(--space-2);
       flex-shrink: 0;
     }
 
@@ -651,8 +651,8 @@
       border: 1px solid var(--border);
       background: var(--image-btn-bg);
       color: var(--text2);
-      border-radius: 999px;
-      padding: 0 12px;
+      border-radius: var(--radius-full);
+      padding:0 12px;
       height: 30px;
       cursor: pointer;
       flex-shrink: 0;

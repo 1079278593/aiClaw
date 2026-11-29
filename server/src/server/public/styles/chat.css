@@ -3,7 +3,7 @@
     .composer-right {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap:var(--space-2);
       min-width: 0;
     }
 
@@ -12,7 +12,7 @@
       background: var(--send-btn-bg);
       color: var(--accent-text);
       border: 1px solid rgba(147, 86, 24, 0.18);
-      border-radius: 9px;
+      border-radius: var(--radius-md);
       width: 30px;
       height: 30px;
       cursor: pointer;
@@ -56,10 +56,10 @@
     .loop-progress-badge {
       display: inline-block;
       margin: 0 0 6px;
-      padding: 2px 8px;
-      border-radius: 4px;
+      padding:2px 8px;
+      border-radius: var(--radius-sm);
       background: var(--muted);
-      color: var(--muted-foreground);
+      color: var(--muted);
       font-size: 12px;
       font-variant-numeric: tabular-nums;
       user-select: none;
@@ -133,7 +133,7 @@
 
     .reasoning-block summary,
     .tool-block summary {
-      padding: 0;
+      padding:0;
       cursor: pointer;
       background: transparent;
       color: var(--text);
@@ -141,7 +141,7 @@
       list-style: none;
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap:var(--space-2);
       min-width: 0;
       font-weight: 650;
     }
@@ -177,8 +177,8 @@
       background: transparent;
       color: var(--text);
       border: none;
-      border-radius: 999px;
-      padding: 0;
+      border-radius: var(--radius-full);
+      padding:0;
       font-family: inherit;
       font-size: 12px;
       line-height: 1.35;
@@ -189,7 +189,7 @@
       background: transparent;
       color: var(--text);
       border: none;
-      padding: 0 2px 0 0;
+      padding:0 2px 0 0;
       font-family: inherit;
       font-size: 12px;
       line-height: 1.35;
@@ -208,7 +208,7 @@
       background: transparent;
       color: var(--text);
       border: none;
-      padding: 0 2px 0 0;
+      padding:0 2px 0 0;
       font-family: inherit;
       font-size: 12px;
       line-height: 1.35;
@@ -225,14 +225,14 @@
     .reasoning-content,
     .tool-block-result {
       margin: 8px 0 0 0;
-      padding: 9px 11px;
+      padding:8px 12px;
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--text);
       font-size: 13px;
       line-height: 1.55;
       border: 1px solid rgba(185, 173, 143, 0.42);
-      border-radius: 10px;
+      border-radius: var(--radius-md);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
       background: var(--tool-result-bg);
     }
@@ -263,7 +263,7 @@
       align-items: center;
       justify-content: center;
       z-index: 20;
-      padding: 24px;
+      padding:24px;
     }
 
     #usage-modal.open,
@@ -276,9 +276,9 @@
       max-height: min(740px, calc(100vh - 48px));
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: var(--radius-lg);
       box-shadow: 0 10px 28px rgba(88, 110, 117, 0.14);
-      padding: 18px;
+      padding:16px;
       display: flex;
       flex-direction: column;
     }
@@ -289,9 +289,9 @@
       max-height: min(560px, calc(100vh - 48px));
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: var(--radius-lg);
       box-shadow: 0 10px 28px rgba(88, 110, 117, 0.14);
-      padding: 18px;
+      padding:16px;
       display: flex;
       flex-direction: column;
     }
@@ -316,7 +316,7 @@
       width: min(420px, calc(100vw - 32px));
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: var(--radius-lg);
       box-shadow: 0 -4px 20px rgba(88, 110, 117, 0.16);
       z-index: 30;
       display: none;
@@ -332,7 +332,7 @@
     #command-picker-popover-header {
       display: flex;
       align-items: center;
-      padding: 10px 14px 8px;
+      padding:8px 14px 8px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
       margin-bottom: 6px;
@@ -358,7 +358,7 @@
     #command-picker-empty {
       font-size: 13px;
       color: var(--text2);
-      padding: 14px;
+      padding:14px;
     }
 
 
@@ -375,7 +375,7 @@
     .command-picker-item {
       display: flex;
       align-items: center;
-      padding: 8px 14px;
+      padding:8px 14px;
       cursor: pointer;
       border-bottom: 1px solid rgba(185, 173, 143, 0.28);
       user-select: none;
@@ -399,7 +399,7 @@
     .command-picker-item {
       flex-direction: column;
       align-items: stretch;
-      gap: 3px;
+      gap:var(--space-1);
     }
 
     .command-picker-name {
@@ -429,14 +429,14 @@
       width: min(420px, calc(100vw - 32px));
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: var(--radius-md);
       box-shadow: 0 4px 24px rgba(0,0,0,0.13);
       z-index: 30;
       display: none;
       flex-direction: column;
       overflow: hidden;
-      padding: 16px 18px 14px;
-      gap: 12px;
+      padding:16px 16px 14px;
+      gap:var(--space-3);
     }
 
     #tool-permission-dialog.open { display: flex; }
@@ -452,12 +452,12 @@
       color: var(--text2);
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap:6px;
     }
 
     #tool-permission-body .perm-row {
       display: flex;
-      gap: 8px;
+      gap:var(--space-2);
     }
 
     #tool-permission-body .perm-label {
@@ -472,19 +472,19 @@
       font-family: inherit;
       font-size: 12px;
       background: rgba(0,0,0,0.05);
-      border-radius: 4px;
-      padding: 1px 5px;
+      border-radius: var(--radius-sm);
+      padding:1px 4px;
     }
 
     #tool-permission-actions {
       display: flex;
-      gap: 8px;
+      gap:var(--space-2);
       justify-content: flex-end;
     }
 
     #tool-permission-deny {
-      padding: 6px 16px;
-      border-radius: 6px;
+      padding:6px 16px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border);
       background: transparent;
       color: var(--text2);
@@ -493,8 +493,8 @@
     }
 
     #tool-permission-allow {
-      padding: 6px 16px;
-      border-radius: 6px;
+      padding:6px 16px;
+      border-radius: var(--radius-sm);
       border: none;
       background: var(--perm-allow-bg);
       color: var(--perm-allow-text);
@@ -512,7 +512,7 @@
     .toggle-wrap {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap:var(--space-1);
       font-size: 12px;
       color: var(--text2);
       cursor: pointer;
@@ -527,7 +527,7 @@
       position: relative;
       width: 30px;
       height: 17px;
-      border-radius: 9px;
+      border-radius: var(--radius-md);
       background: var(--border);
       transition: background 0.2s;
       flex-shrink: 0;
@@ -556,7 +556,7 @@
     .message-image-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap:6px;
       margin-top: 6px;
     }
 
@@ -571,7 +571,7 @@
       height: 54px;
       object-fit: cover;
       border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       cursor: zoom-in;
     }
 
@@ -583,8 +583,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      padding: 32px;
+      gap:var(--space-2);
+      padding:32px;
       background: rgba(10, 14, 22, 0.78);
       backdrop-filter: blur(4px);
       cursor: zoom-out;
@@ -604,7 +604,7 @@
     .image-lightbox-img {
       max-width: calc(100vw - 64px);
       max-height: calc(100vh - 96px);
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       box-shadow: 0 12px 48px rgba(0, 0, 0, 0.45);
     }
 

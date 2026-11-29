@@ -73,9 +73,9 @@ body {
 /* ---------- sidebar / left explorer ---------- */
 
 #sidebar-header {
-  padding: var(--space-3) var(--space-2) var(--space-3);
+  padding:var(--space-3) var(--space-2) var(--space-3);
   grid-template-columns: minmax(0, 1fr) 32px;
-  gap: var(--space-2);
+  gap:var(--space-2);
 }
 
 #file-explorer {
@@ -102,8 +102,8 @@ body {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 2px;
-  padding: 6px 8px 5px;
+  gap:2px;
+  padding:6px 8px 4px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   overflow: hidden;
@@ -112,13 +112,13 @@ body {
 .file-root-tab {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap:var(--space-1);
   min-width: 0;
   flex: 0 1 auto;
   height: 24px;
-  padding: 0 6px;
+  padding:0 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text2);
   font-size: 11.5px;
@@ -164,11 +164,11 @@ body {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 6px 6px 14px;
+  padding:6px 6px 14px;
 }
 
 .file-tree-empty {
-  padding: 18px 8px;
+  padding:16px 8px;
   color: var(--muted);
   font-size: 12px;
   text-align: center;
@@ -177,10 +177,10 @@ body {
 .file-tree-row {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap:var(--space-1);
   height: 27px;
-  padding: 0 8px 0 6px;
-  border-radius: 7px;
+  padding:0 8px 0 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-size: 12.5px;
   color: var(--text2);
@@ -289,7 +289,7 @@ body {
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
-  padding: 5px 12px;
+  padding:4px 12px;
   background: var(--bg4);
 }
 
@@ -297,7 +297,7 @@ body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 26px 34px 48px;
+  padding:24px 34px 48px;
   font-family: var(--md-font-family);
   font-size: var(--md-font-size);
   line-height: 1.7;
@@ -314,7 +314,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding:16px;
   user-select: none;
 }
 
@@ -329,7 +329,7 @@ body {
   border: none;
   outline: none;
   resize: none;
-  padding: 0;
+  padding:0;
   font-family: var(--md-font-family);
   font-size: var(--md-font-size);
   line-height: 1.7;
@@ -347,7 +347,7 @@ body {
 .doc-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap:6px;
   flex-shrink: 0;
 }
 
@@ -356,11 +356,11 @@ body {
 #doc-save-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap:var(--space-1);
   height: 26px;
-  padding: 0 10px;
+  padding:0 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text2);
   font-size: 12px;
@@ -439,8 +439,8 @@ body {
 
 #chat-header {
   min-height: 52px;
-  padding: 8px 10px 8px 12px;
-  gap: 6px;
+  padding:8px 8px 8px 12px;
+  gap:6px;
 }
 
 #chat-meta {
@@ -449,7 +449,7 @@ body {
   max-width: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap:var(--space-2);
 }
 
 #chat-meta #new-session-btn {
@@ -458,12 +458,12 @@ body {
   height: 30px;
   min-height: 30px;
   margin: 0;
-  padding: 0 12px;
+  padding:0 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  border-radius: 999px;
+  gap:var(--space-1);
+  border-radius: var(--radius-full);
   background: var(--accent);
   color: var(--accent-text);
   font-size: 12.5px;
@@ -545,7 +545,7 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding: 26px 20px 20px;
+  padding:24px 20px 20px;
 }
 
 .chat-home-hero {
@@ -553,8 +553,8 @@ body {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 6px;
-  padding: 10px 0 22px;
+  gap:6px;
+  padding:8px 0 24px;
 }
 
 .chat-home-brand {
@@ -565,7 +565,7 @@ body {
   justify-content: center;
   color: var(--accent);
   background: var(--empty-state-icon-bg);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   margin-bottom: 8px;
 }
 
@@ -590,17 +590,17 @@ body {
 .chat-home-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap:var(--space-2);
   margin-top: 12px;
 }
 
 #chat-home-new-btn {
   height: 32px;
-  padding: 0 16px;
+  padding:0 16px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  border-radius: 999px;
+  gap:6px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--accent-text);
@@ -620,9 +620,9 @@ body {
 
 #chat-home-resume-btn {
   height: 32px;
-  padding: 0 14px;
+  padding:0 14px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text2);
   font-size: 13px;
@@ -644,13 +644,13 @@ body {
   letter-spacing: 0.04em;
   color: var(--muted);
   text-transform: uppercase;
-  padding: 4px 4px 8px;
+  padding:4px 4px 8px;
 }
 
 #chat-home #session-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
 }
 
 #chat-home .session-item {
@@ -661,7 +661,7 @@ body {
 /* ---------- composer inside the narrower chat column ---------- */
 
 #input-area {
-  padding: 10px 12px 14px;
+  padding:8px 12px 14px;
 }
 
 #composer {
@@ -691,14 +691,14 @@ body {
     min-width: 300px;
   }
   #doc-preview-content {
-    padding: 18px 20px 40px;
+    padding:16px 20px 40px;
   }
 }
 
 #panel-switch {
   display: flex;
-  gap: 2px;
-  padding: 0 8px 6px;
+  gap:2px;
+  padding:0 8px 6px;
   flex-shrink: 0;
 }
 
@@ -712,8 +712,18 @@ body {
 .people-panes button {
   border: 1px solid var(--line, #ddd);
   background: transparent;
-  border-radius: 8px;
-  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  padding:2px 8px;
+  /* 不写 color 就会继承浏览器默认的黑字，暗色主题下等于隐形。 */
+  color: var(--text2);
+  font-size: var(--text-xs);
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+#panel-switch button:hover,
+#people-toolbar button:hover,
+#reflections-toolbar button:hover,
+.people-panes button:hover {
+  color: var(--text1);
 }
 
 #panel-switch button.active,
@@ -753,15 +763,15 @@ body.reflections-panel #doc-preview-content {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  gap:var(--space-1);
+  padding:8px;
 }
 
 .people-sessions {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
   align-items: center;
-  padding: 8px 0;
+  padding:8px 0;
 }
 
 .people-sessions select {
@@ -772,7 +782,7 @@ body.reflections-panel #doc-preview-content {
 .people-auto-organize {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap:var(--space-1);
   font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
@@ -781,7 +791,7 @@ body.reflections-panel #doc-preview-content {
 .people-auto-organize label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap:var(--space-1);
 }
 
 .people-auto-organize-state {
@@ -806,7 +816,7 @@ body.reflections-panel #doc-preview-content {
   text-align: left;
   border: 0;
   background: transparent;
-  padding: 8px;
+  padding:8px;
 }
 
 .people-row span,
@@ -819,18 +829,18 @@ body.reflections-panel #doc-preview-content {
 #people-stage {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap:var(--space-2);
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 12px;
+  padding:12px;
 }
 
 .people-entry {
   max-width: 70%;
   margin: 6px 0;
-  padding: 8px 10px;
-  border-radius: 12px;
+  padding:8px 8px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2, #f3f0e8);
 }
 
@@ -859,8 +869,8 @@ body.reflections-panel #doc-preview-content {
 #reflections-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px;
+  gap:var(--space-1);
+  padding:8px;
   align-items: center;
 }
 
@@ -868,8 +878,8 @@ body.reflections-panel #doc-preview-content {
   flex: 1 1 120px;
   min-width: 100px;
   border: 1px solid var(--line, #ddd);
-  border-radius: 8px;
-  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  padding:2px 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -878,7 +888,7 @@ body.reflections-panel #doc-preview-content {
 .reflections-tree {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line, #ddd);
   margin-bottom: 8px;
@@ -887,14 +897,14 @@ body.reflections-panel #doc-preview-content {
 .reflections-folder-row {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap:2px;
 }
 .reflections-expand,
 .reflections-expand-spacer {
   flex: none;
   width: 18px;
   border: 0;
-  padding: 0;
+  padding:0;
   background: transparent;
   color: var(--muted, #8a8574);
   font-size: 11px;
@@ -906,10 +916,10 @@ body.reflections-panel #doc-preview-content {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
+  gap:var(--space-2);
+  padding:8px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -956,12 +966,12 @@ body.reflections-panel #doc-preview-content {
 .reflections-subfolders {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
   margin-bottom: 12px;
 }
 .reflections-composer {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
   align-items: flex-end;
   margin-bottom: 12px;
 }
@@ -981,7 +991,7 @@ body.reflections-panel #doc-preview-content {
   text-align: left;
   border: 0;
   background: transparent;
-  padding: 4px 8px;
+  padding:4px 8px;
   cursor: pointer;
   color: var(--muted);
   font-size: 12px;
@@ -990,15 +1000,15 @@ body.reflections-panel #doc-preview-content {
 .reflections-folder.active {
   color: var(--text, inherit);
   background: var(--surface-2, #f3f0e8);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 #reflections-list {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  gap:var(--space-1);
+  padding:8px;
 }
 
 .reflections-row {
@@ -1006,9 +1016,9 @@ body.reflections-panel #doc-preview-content {
   width: 100%;
   text-align: left;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  padding: 8px 10px;
+  padding:8px 8px;
   cursor: pointer;
 }
 .reflections-row:hover {
@@ -1036,17 +1046,17 @@ body.reflections-panel #doc-preview-content {
 #reflections-stage {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap:var(--space-2);
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 12px;
+  padding:12px;
 }
 
 .reflections-editor {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap:var(--space-2);
   min-height: 0;
   flex: 1;
 }
@@ -1056,8 +1066,8 @@ body.reflections-panel #doc-preview-content {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--line, #ddd);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  padding:8px 8px;
   background: var(--bg, #fff);
   color: var(--text, inherit);
   font: inherit;
@@ -1074,14 +1084,14 @@ body.reflections-panel #doc-preview-content {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap:var(--space-2);
 }
 
 .reflections-actions button {
   border: 1px solid var(--line, #ddd);
   background: transparent;
-  border-radius: 8px;
-  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  padding:4px 8px;
   cursor: pointer;
 }
 
@@ -1100,14 +1110,14 @@ body.reflections-panel #doc-preview-content {
 
 .reflections-media-toolbar {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
 }
 
 .reflections-media-toolbar button {
   border: 1px solid var(--line, #ddd);
   background: transparent;
-  border-radius: 8px;
-  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  padding:4px 8px;
   cursor: pointer;
   font-size: 12px;
 }
@@ -1127,8 +1137,8 @@ body.reflections-panel #doc-preview-content {
   margin-top: 6px;
   border: 1px solid var(--line, #ddd);
   background: transparent;
-  border-radius: 6px;
-  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  padding:2px 8px;
   cursor: pointer;
   font-size: 12px;
 }
@@ -1168,7 +1178,7 @@ body.reflections-panel #doc-preview-content {
   display: block;
   max-width: 100%;
   max-height: 70vh;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   cursor: default;
 }
 
@@ -1180,15 +1190,15 @@ body.reflections-panel #doc-preview-content {
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.62);
-  padding: 24px;
+  padding:24px;
 }
 .image-crop-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap:var(--space-3);
   max-width: min(760px, 100%);
-  padding: 16px;
-  border-radius: 16px;
+  padding:16px;
+  border-radius: var(--radius-lg);
   background: var(--bg3, #fff);
   color: var(--text1, inherit);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
@@ -1196,7 +1206,7 @@ body.reflections-panel #doc-preview-content {
 .image-crop-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap:var(--space-2);
 }
 .image-crop-head span {
   font-size: 12px;
@@ -1215,7 +1225,7 @@ body.reflections-panel #doc-preview-content {
   display: block;
   max-width: min(700px, calc(100vw - 96px));
   max-height: 60vh;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   user-select: none;
   -webkit-user-drag: none;
 }
@@ -1223,7 +1233,7 @@ body.reflections-panel #doc-preview-content {
   position: absolute;
   box-sizing: border-box;
   border: 2px solid #fff;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
   cursor: move;
   touch-action: none;
@@ -1252,12 +1262,12 @@ body.reflections-panel #doc-preview-content {
 .image-crop-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap:var(--space-2);
 }
 .image-crop-actions button {
-  padding: 7px 14px;
+  padding:8px 14px;
   border: 1px solid var(--border, #ccc);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -1274,9 +1284,9 @@ body.reflections-panel #doc-preview-content {
   width: 100%;
   box-sizing: border-box;
   margin: 8px 0;
-  padding: 12px 10px 12px 14px;
+  padding:12px 8px 12px 14px;
   border: 1px solid var(--border, #c3bead);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg3, #f4eedc);
   color: var(--text1, inherit);
   user-select: none;
@@ -1284,7 +1294,7 @@ body.reflections-panel #doc-preview-content {
 .note-audio-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap:var(--space-2);
 }
 .note-audio-heading {
   flex: 1;
@@ -1322,7 +1332,7 @@ body.reflections-panel #doc-preview-content {
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 18px;
+  border-radius: var(--radius-xl);
   background: transparent;
   cursor: pointer;
   font: inherit;
@@ -1334,20 +1344,20 @@ body.reflections-panel #doc-preview-content {
   position: fixed;
   z-index: 60;
   min-width: 148px;
-  padding: 6px;
+  padding:6px;
   border: 1px solid var(--border, #ddd);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg3, #fff);
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
 }
 .note-attachment-menu button {
   text-align: left;
-  padding: 8px 10px;
+  padding:8px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text1, inherit);
   font: inherit;
@@ -1363,19 +1373,19 @@ body.reflections-panel #doc-preview-content {
 }
 .reflection-image-piece img {
   max-width: 100%;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 .reflections-media-preview {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap:var(--space-2);
 }
 
 .reflection-media-block {
   margin: 0;
-  padding: 8px 10px;
+  padding:8px 8px;
   border: 1px solid var(--line, #ddd);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2, #f7f5f0);
 }
 
@@ -1388,7 +1398,7 @@ body.reflections-panel #doc-preview-content {
   max-width: 100%;
   max-height: 240px;
   display: block;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .reflection-media-block figcaption {
@@ -1419,7 +1429,7 @@ body.reflections-panel #doc-preview-content {
   right: 8px;
   bottom: 8px;
   display: flex;
-  gap: 6px;
+  gap:6px;
 }
 
 .reflections-chat-entry {
@@ -1428,11 +1438,11 @@ body.reflections-panel #doc-preview-content {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 7px 10px;
+  gap:6px;
+  padding:8px 8px;
   border: 1px solid var(--line, #ddd);
-  border-radius: 10px;
-  background: var(--surface, #fff);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
   color: var(--muted);
   font-size: 13px;
   cursor: pointer;
@@ -1455,8 +1465,8 @@ body.reflections-panel #doc-preview-content {
 
 .reflections-chat-badge {
   min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
+  padding:0 4px;
+  border-radius: var(--radius-md);
   background: var(--accent, #b08b4f);
   color: #fff;
   font-size: 11px;
@@ -1474,7 +1484,7 @@ body.reflections-panel #doc-preview-content {
   bottom: 0;
   display: flex;
   flex-direction: column;
-  background: var(--surface, #fff);
+  background: var(--bg-surface);
   border-right: 1px solid var(--line, #ddd);
 }
 
@@ -1486,7 +1496,7 @@ body.reflections-panel #doc-preview-content {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 10px 8px;
+  padding:8px 8px 8px;
   border-bottom: 1px solid var(--line, #eee);
   font-size: 13px;
 }
@@ -1495,8 +1505,8 @@ body.reflections-panel #doc-preview-content {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px;
+  gap:2px;
+  padding:6px;
   max-height: 40%;
   flex-shrink: 0;
 }
@@ -1504,13 +1514,13 @@ body.reflections-panel #doc-preview-content {
 .pending-row {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
   width: 100%;
   text-align: left;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
-  padding: 7px 9px;
+  padding:8px 8px;
   cursor: pointer;
 }
 
@@ -1538,14 +1548,14 @@ body.reflections-panel #doc-preview-content {
   overflow: auto;
   flex: 1;
   min-height: 0;
-  padding: 8px 10px 12px;
+  padding:8px 8px 12px;
   border-top: 1px solid var(--line, #eee);
 }
 
 .pending-detail-head {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap:2px;
   margin-bottom: 8px;
 }
 
@@ -1558,7 +1568,7 @@ body.reflections-panel #doc-preview-content {
 .pending-diff {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap:var(--space-2);
 }
 
 .pending-diff-col h4 {
@@ -1570,9 +1580,9 @@ body.reflections-panel #doc-preview-content {
 
 .pending-diff-col pre {
   margin: 0;
-  padding: 8px;
+  padding:8px;
   border: 1px solid var(--line, #eee);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2, #f7f5f0);
   font-size: 12px;
   line-height: 1.5;
@@ -1584,7 +1594,7 @@ body.reflections-panel #doc-preview-content {
 
 .pending-actions {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
   margin-top: 10px;
   flex-wrap: wrap;
 }
@@ -1592,9 +1602,9 @@ body.reflections-panel #doc-preview-content {
 .pending-actions button {
   flex: 1;
   min-width: 88px;
-  padding: 6px 10px;
+  padding:6px 8px;
   border: 1px solid var(--line, #ddd);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   font-size: 13px;
   cursor: pointer;
@@ -1612,9 +1622,9 @@ body.reflections-panel #doc-preview-content {
 /* 批量应用结果（plan §12.2）：逐条显示，冲突不能被汇总成一个「成功」 */
 .pending-batch {
   margin-top: 12px;
-  padding: 10px;
+  padding:8px;
   border: 1px solid var(--line, #ddd);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface-2, #f7f4ec);
 }
 
@@ -1626,24 +1636,24 @@ body.reflections-panel #doc-preview-content {
 
 .pending-batch-list {
   margin: 0;
-  padding: 0;
+  padding:0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap:var(--space-1);
 }
 
 .pending-batch-row {
   display: flex;
-  gap: 8px;
+  gap:var(--space-2);
   align-items: baseline;
   font-size: 12px;
 }
 
 .pending-batch-label {
   flex: 0 0 auto;
-  padding: 1px 6px;
-  border-radius: 999px;
+  padding:1px 6px;
+  border-radius: var(--radius-full);
   font-size: 11px;
   border: 1px solid transparent;
 }

@@ -6,7 +6,7 @@
 
 1. **三层思想有用，自动生成工具现在不上。** 色板 → 角色 → 组件，落点就是「`:root` / `[data-theme]` / 组件选择器」和「Dart 常量 / `ColorScheme` / widget」。Style Dictionary、Figma Variables 是什么、何时才值得用，见文末「工具链」。
 2. **Android 不用单独做，成本为 0。** Flutter 的 `ColorScheme` 是平台无关层，iOS 和 Android 填的是同一个对象。只有「写平台假设」（`CupertinoButton`、硬编码 `17pt`、`Platform.isIOS`）才会变贵。
-3. **原有两个真 bug，其中 Flutter 那个已修。** ① Web 端 `tokens.css` 与 `product.css` 双份定义且值冲突（未修）；② ~~Flutter `ColorScheme` 只填 8 个槽位~~（已修：`ai_theme.dart` 补齐槽位并加 `AiTokens` 扩展，见「现状盘点」）。
+3. **两个真 bug 都已修。** ① ~~Web 端 `tokens.css` 与 `product.css` 双份定义且值冲突~~（已修：`tokens.css` 成为颜色唯一来源，`product.css` 只保留排版/间距/圆角）；② ~~Flutter `ColorScheme` 只填 8 个槽位~~（已修：`ai_theme.dart` 补齐槽位并加 `AiTokens` 扩展，见「现状盘点」）。
 
 ## 一句话版本
 
@@ -168,10 +168,11 @@ ESLint 禁止裸色号同样先不上。`shell.css` 有 51 处 `var(--x, #hex)` 
 
 | 项 | 现状 | 严重度 |
 | --- | --- | --- |
-| `tokens.css` 与 `product.css` 双份定义，值冲突 | daylight 20 个冲突、monochrome 10 个；product.css 后加载覆盖 | **高**：改 tokens.css 可能不生效 |
-| Web 变量用了但没定义 | `--line` 15、`--surface-2` 12、`--warning` 2 等 12 个 | 中：有 fallback 兜底，但主题切换时会漏 |
+| `tokens.css` 与 `product.css` 双份定义，值冲突 | **已修（2026-11）**：颜色收敛到 `tokens.css`，`product.css` 只留排版/间距/圆角/阴影。修之前 daylight 冲突 15-20 个、monochrome 5-10 个 | **高 → 已解决** |
+| Web 变量用了但没定义 | **已修（2026-11）**：`--line` / `--surface-2` / `--warning` 等 12 个补齐，并删掉 4 个重命名后的别名（`--text3` / `--muted-foreground` / `--panel-bg` / `--card-bg`）。这些变量原来靠 `var(--x, #ddd)` 的浅色兜底活着，墨灰主题下就是浅色边框压深底 | **中 → 已解决**：测试断言「引用必有定义」 |
 | Flutter `ColorScheme` 只填 8 个槽位 | **已修**（2026-11）：`ai_theme.dart` 补齐 `outline` / `outlineVariant` / `surfaceContainer*` / `primaryContainer` / `onSurfaceVariant` / `errorContainer` 等，并挂 `AiTokens` 扩展补 `muted` / `success` / `warning`。修之前 `outline`→`onSurface`（分割线=正文色）、`surfaceContainerHighest`→`surface`（卡片=背景色）、`primaryContainer`→`primary`（选中态纯主色） | **高 → 已解决**：直接违反第三节「少用颜色」 |
-| 圆角无 token | Web 109 处裸值、17 种圆角（`2/4/5/6/7/8/9/10/12/14/16/18/999px/50%`…），只有 54 处走 `var()`；Flutter 已有 `AiRadius` 四档（8 / 10 / 14 / 20），但只有人物首页在用 | 中 |
+| 圆角无 token | **已修（2026-11）**：Web 归成四档（`--radius-sm/md/lg/xl` = 8/10/14/20）+ 三处特例（2px 进度条、50% 圆点）。修之前 109 处裸值、17 种圆角 | 中 → 已解决 |
+| 辅助文字对比度 | **已修（2026-11）**：三套主题 `muted` 都低于 4.5:1（卡其 3.31、明亮 3.18、墨灰 3.47），现在都压在最亮容器上不低于 4.5 | 中 → 已解决 |
 | 间距无 token（Flutter 侧） | 53 处裸 `EdgeInsets`；Flutter 已有 `AiSpace` 四档（8 / 16 / 24 / 32），但只有人物首页在用 | 中 |
 | 主题名 | 两端都是 `light(卡其) / daylight(明亮) / monochrome(墨灰)` | 无：已经对齐 |
 
