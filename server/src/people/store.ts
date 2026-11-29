@@ -13,6 +13,7 @@ import {
   profileWithName,
   replaceUneditedName,
   shrinksByHalf,
+  stripVersionHeaderNoise,
   summaryAllowsCondense,
 } from "./profile.js";
 
@@ -483,12 +484,15 @@ export async function replaceCurrent(
 
 export async function appendDigest(id: string, paragraph: string, organizedAt: string, userDataDir?: string): Promise<void> {
   // 空内容 → no-op，不写盘（plan §3.3）。
-  if (!paragraph.trim()) return;
+  // 模型有时会把提示词里的版本头原样抄回来，写进文件下次又被当成正文喂回去，
+  // 一路滚成「分割线 + schemaVersion: 1」。落盘前连同正文中段的那份一起剥掉。
+  const body = stripVersionHeaderNoise(paragraph);
+  if (!body) return;
   await withPersonLock(id, async () => {
     const person = await readPerson(id, userDataDir);
     const file = path.join(personDir(id, userDataDir), "digest.md");
     const current = await readFile(file, "utf-8");
-    await writeAtomic(file, `${current.trimEnd()}\n\n${paragraph.trim()}\n`);
+    await writeAtomic(file, `${current.trimEnd()}\n\n${body}\n`);
     await savePerson({ ...person, organizedAt: laterStamp(person.organizedAt, organizedAt) }, userDataDir);
   });
 }

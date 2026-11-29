@@ -256,12 +256,24 @@ class _PeopleListPageState extends State<PeopleListPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // 手机端和底部导航的「人物」说的是同一件事，顶栏不再写一遍「人物」——
-    // 那只是白占一行、把列表往下压。顶栏只留「排序 + 新建」这两个动作。
-    // 平板左栏本来就有「文档 / 人物 / 心得」的页签，同理也不需要标题。
+    // 那只是白占一行、把列表往下压。
+    //
+    // 这一行现在从**左到右**是：标题「人物」 → 剩余空间 → 排序 → 新建。
+    // 以前左边只有排序按钮（「最近」），右侧孤零零一个加号，看起来像
+    // 「左边是筛选、右边是唯一的动作」，而这两个其实都是这一页的动作。
+    // 现在左边补上页面标题，和其它几个首页（会话 / 心得 / 文档）一致：
+    // 都是「左边说这是哪一页，右边放这一页能做的事」。
     final bar = Row(
       children: [
-        _sortButton(theme),
+        // 平板左栏已经有「文档 / 人物 / 心得」页签，再写一遍标题是重复的；
+        // 只有手机整页需要这行标题。
+        if (!widget.embedded)
+          Padding(
+            padding: const EdgeInsets.only(left: AiSpace.s2),
+            child: Text('人物', style: theme.textTheme.titleMedium),
+          ),
         const Spacer(),
+        _sortButton(theme),
         IconButton(
           onPressed: _create,
           tooltip: '新建人物',

@@ -9,6 +9,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import '../src/frontmatter.dart';
 import 'ai_theme.dart';
 import 'widgets/ai_states.dart';
 import 'chat_page.dart';
@@ -259,9 +260,11 @@ class _PersonPageState extends State<PersonPage>
           _lastOrganize = last is Map ? Map<String, Object?>.from(last) : null;
         }
         _organizing = detail['organizing'] == true;
-        _profile = '${detail['profile'] ?? ''}';
-        _digest = '${detail['digest'] ?? ''}';
-        _current = '${detail['current'] ?? ''}';
+        // 版本头不是内容：剥掉再显示。旧数据里模型抄回来的那份也一并清掉，
+        // 否则摘要页顶部永远挂着一条分割线和 `schemaVersion: 1`。
+        _profile = stripVersionHeaderNoise('${detail['profile'] ?? ''}');
+        _digest = stripVersionHeaderNoise('${detail['digest'] ?? ''}');
+        _current = stripVersionHeaderNoise('${detail['current'] ?? ''}');
         // 手里有没保存的改动时，别用服务端那份覆盖掉输入框：后台整理会在
         // 一轮对话结束后自动 _load，正在手写档案的人不该被静默清空。
         if (!_profileDirty && _profileEditor.text != _profile) {
@@ -1337,25 +1340,67 @@ class _PersonPageState extends State<PersonPage>
               ],
             ),
           ),
-        SelectionArea(
-          onSelectionChanged: (content) {
-            final text = content?.plainText.trim();
-            if (text == null || text.isEmpty) return;
-            _selectedText = text;
-            _selectedPath = 'people/${widget.personId}/digest.md';
-            _publish();
-          },
-          child: MarkdownBody(
-            data: _digest.isEmpty ? '还没有摘要' : _digest,
-            styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-              // 正文 16 / 行高 1.7：长文读起来才不挤（design/01 二·4）。
-              p: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
-              listBullet: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
+        // 摘要正文：按空行分段，每段一张浅卡。
+        //
+        // 以前是一整块裸 Markdown 直接铺在页面底色上，和上面「当前判断」的浅主色卡
+        // 挨在一起，读起来像同一层内容的两种画法。分段成卡以后：
+        // 每段是「一次整理写进去的一段」，卡片边界正好对应追加的边界。
+        if (_digest.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AiSpace.s2),
+            child: Text(
+              '还没有摘要。记下几条原文后，点上面的「整理」写第一段。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AiTokens.of(context).muted,
+                height: 1.5,
+              ),
+            ),
+          )
+        else
+          SelectionArea(
+            onSelectionChanged: (content) {
+              final text = content?.plainText.trim();
+              if (text == null || text.isEmpty) return;
+              _selectedText = text;
+              _selectedPath = 'people/${widget.personId}/digest.md';
+              _publish();
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final paragraph in _digestParagraphs)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: AiCardRow.gap),
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(AiRadius.card),
+                    ),
+                    child: MarkdownBody(
+                      data: paragraph,
+                      styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
+                        // 正文 15 / 行高 1.7：长文读起来才不挤（design/01 二·4）。
+                        p: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
+                        pPadding: EdgeInsets.zero,
+                        listBullet: theme.textTheme.bodyMedium?.copyWith(height: 1.7),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        ),
       ],
     );
+  }
+
+  /// 摘要按空行切段。
+  ///
+  /// `appendDigest` 每次整理追加一段、段间留一个空行，所以「空行」在这里
+  /// 就是「一次整理」的真实边界。切不出来（整篇是一段）时就是一张卡。
+  List<String> get _digestParagraphs {
+    final blocks = _digest.split(RegExp(r'\n\s*\n'));
+    final paragraphs = [for (final block in blocks) if (block.trim().isNotEmpty) block.trim()];
+    return paragraphs.isEmpty ? [_digest] : paragraphs;
   }
 
   /// 档案正文有改动，或输入框聚焦时，底部才出现操作行：

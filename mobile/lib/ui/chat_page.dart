@@ -1081,6 +1081,20 @@ class _MessageTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final muted = AiTokens.of(context).muted;
+
+    // 没有任何可见内容的气泡不要画。
+    //
+    // 历史里带工具调用的 assistant 消息、生成中途被取消的那一轮、只有推理没有
+    // 正文的回复，都会走成「正文空 + 工具也有结果」。这时如果照样铺一层
+    // `12px` 内边距的空容器，屏幕上就是一串 26×30 的空小方块——看起来像四个
+    // 「对话泡泡」图标，其实是被撑出来的空壳。没有内容就整条不画，
+    // 列表间距由外层 `separatorBuilder` 之外的气泡 `margin` 承担也没关系。
+    final hasReasoning = showProcess && message.reasoning.isNotEmpty;
+    final hasTools = showProcess && message.tools.isNotEmpty;
+    if (message.text.isEmpty && !hasReasoning && !hasTools && message.images.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     // 两种气泡用同一个圆角 14，并把靠说话人那一侧的角收小到 4：
     // 这是聊天界面里唯一需要「朝向」的地方，靠角而不是靠颜色区分归属。
     final radius = BorderRadius.only(

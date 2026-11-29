@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,6 +10,7 @@ import 'app_update.dart';
 import 'chat_models.dart';
 import 'context_sources.dart';
 import 'live_socket.dart';
+import 'saved_account.dart';
 import 'session_machine.dart';
 
 class SessionSummary {
@@ -40,21 +43,22 @@ class PersonConsult {
 }
 
 class AppController extends ChangeNotifier with WidgetsBindingObserver {
-  AppController({FlutterSecureStorage? storage, ApiClient? api})
+  AppController({FlutterSecureStorage? storage, ApiClient? api, LiveSocket? liveSocket})
       : storage = storage ?? const FlutterSecureStorage(),
         api = api ?? ApiClient() {
-    socket = LiveSocket(
-      onMessage: machine.onServerMessage,
-      onAuthRejected: _onAuthRejected,
-      onStatus: (connected) {
-        socketConnected = connected;
-        if (connected && writeEnabled) machine.setWritePermission(true);
-        if (connected && machine.currentSessionId != null) {
-          machine.selectSession(machine.currentSessionId!);
-        }
-        notifyListeners();
-      },
-    );
+    socket = liveSocket ??
+        LiveSocket(
+          onMessage: machine.onServerMessage,
+          onAuthRejected: _onAuthRejected,
+          onStatus: (connected) {
+            socketConnected = connected;
+            if (connected && writeEnabled) machine.setWritePermission(true);
+            if (connected && machine.currentSessionId != null) {
+              machine.selectSession(machine.currentSessionId!);
+            }
+            notifyListeners();
+          },
+        );
     machine.onChanged = notifyListeners;
     machine.onSend = socket.send;
   }
@@ -93,10 +97,20 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   static const _tokenKey = 'access-token';
   static const _writeKey = 'write-permission';
 
+  /// 账号列表在安全存储里的键。整条列表存成一个 JSON 串：
+  /// 条目数量是个位数，不需要为省一次 IO 拆成多条 key。
+  static const _accountsKey = 'saved-accounts';
+
+  /// 登录过 / 连接过的账号，最近用的在前。
+  ///
+  /// 这是「连接页的账户列表」的数据源，也是冷启动自动重连的依据。
+  List<SavedAccount> accounts = [];
+
   Future<void> loadSaved() async {
     baseUrl = await storage.read(key: _baseKey) ?? '';
     token = await storage.read(key: _tokenKey) ?? '';
     writeEnabled = (await storage.read(key: _writeKey)) == 'true';
+    await _loadAccounts();
     final prefs = await SharedPreferences.getInstance();
     themeId = prefs.getString('appearance-theme') ?? 'light';
     if (themeId != 'light' && themeId != 'daylight' && themeId != 'monochrome') themeId = 'light';
@@ -126,6 +140,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       ready = true;
       await storage.write(key: _baseKey, value: baseUrl);
       await storage.write(key: _tokenKey, value: token);
+      await _rememberAccount();
       await socket.connect(webSocketUri(baseUrl), token: token);
       notifyListeners();
       return null;
@@ -135,9 +150,84 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 用已保存的账号登录：不要求用户再输 token。
+  ///
+  /// token 失效会得到「凭证无效」，此时条目保留（它记着地址和账号 id），
+  /// 用户可以点它进编辑、补一个新 token——不要因为一次 401 就把人删掉。
+  Future<String?> signInAccount(SavedAccount account) => signIn(account.baseUrl, account.token);
+
+  /// 冷启动时用最近的账号自动连一次。
+  ///
+  /// 连接页每次都要手点「连接」是这个功能的由来：只要账号列表里最后那条
+  /// 还有 token，就替用户连上；失败（token 过期、服务器没开）才停回连接页，
+  /// 并把原因写在页面上，而不是当成崩溃一样什么都连不上。
+  Future<void> autoConnect() async {
+    if (ready) return;
+    final last = accounts.isEmpty ? null : accounts.first;
+    if (last == null || !last.hasToken) return;
+    final error = await signIn(last.baseUrl, last.token);
+    if (error != null) {
+      // 列表里那条还在：用户在连接页点它就能重试或改 token。
+      connectError = error == '凭证无效' ? '凭证已失效，请重新填写 access token' : error;
+      notifyListeners();
+    }
+  }
+
+  /// 从安全存储读出账号列表。读失败按空列表处理：连接页还能手工填。
+  Future<void> _loadAccounts() async {
+    try {
+      final raw = await storage.read(key: _accountsKey);
+      if (raw == null || raw.isEmpty) return;
+      final parsed = jsonDecode(raw);
+      if (parsed is! List) return;
+      accounts = [
+        for (final item in parsed) ?SavedAccount.fromJson(item),
+      ];
+    } on Object {
+      // 存储里是坏数据（手工改过 / 旧格式）：忽略，不挡启动。
+      accounts = [];
+    }
+  }
+
+  Future<void> _saveAccounts() async {
+    await storage.write(
+      key: _accountsKey,
+      value: jsonEncode([for (final account in accounts) account.toJson()]),
+    );
+  }
+
+  /// 把当前 `baseUrl` / `token` / `accountId` 记成一条账号，并顶到最前。
+  ///
+  /// 同一个账号（地址 + 账号 id 相同）只保留一条，token 更新而不是新增；
+  /// 换了租户或换了服务器才会多一条。
+  Future<void> _rememberAccount() async {
+    final accountId = config?.accountId ?? '';
+    final entry = SavedAccount(
+      baseUrl: baseUrl,
+      token: token,
+      accountId: accountId,
+      lastUsedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    final next = <SavedAccount>[entry];
+    for (final existing in accounts) {
+      if (existing.id == entry.id) continue;
+      next.add(existing);
+    }
+    accounts = next;
+    await _saveAccounts();
+  }
+
+  /// 从账号列表里删掉一条。只删记录，不动服务器的任何数据。
+  Future<void> removeAccount(SavedAccount account) async {
+    accounts = [for (final item in accounts) if (item.id != account.id) item];
+    await _saveAccounts();
+    notifyListeners();
+  }
+
   Future<void> adoptAccessToken(String next) async {
     token = next.trim();
     await storage.write(key: _tokenKey, value: token);
+    await _rememberAccount();
     await socket.connect(webSocketUri(baseUrl), token: token);
     notifyListeners();
   }
@@ -145,6 +235,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> refreshAfterAccountChange() async {
     final configJson = await api.getJson(apiUri(baseUrl, '/api/config'), token: token);
     config = ServerConfig.fromJson(configJson);
+    await _rememberAccount();
     await socket.connect(webSocketUri(baseUrl), token: token);
     notifyListeners();
   }
@@ -863,6 +954,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// 退出当前账号，回到连接页。
+  ///
+  /// 只清掉「当前正在用哪个」的指针和内存里的数据；账号列表里的那条
+  /// 记录保留，用户下次在连接页点它就能直接回来，不用重打 token。
+  /// 要彻底移除某条记录，用 [removeAccount]。
   Future<void> logout() async {
     machine.logout();
     clearPersonDrafts();

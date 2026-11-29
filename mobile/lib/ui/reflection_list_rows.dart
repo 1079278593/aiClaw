@@ -104,10 +104,15 @@ class ReflectionFolderRow extends StatelessWidget {
 
 /// 心得列表里的笔记行：第一行「标题 + 时间」，第二行正文摘要。
 ///
-/// 和人物卡片同一套排版：标题 `bodyMedium` 500 是唯一的重元素，时间退到
-/// `labelSmall` + `muted` + 等宽数字，摘要 `bodySmall` `onSurfaceVariant`。
+/// 和人物卡片同一套排版：标题是唯一的重元素，时间退到 `labelSmall` + `muted` +
+/// 等宽数字，摘要 `bodySmall` `onSurfaceVariant`。
 /// 时间从摘要里拆出来放到右上角，是因为混在摘要里以后，每条的开头都是
 /// 一串「今天 / 昨天」，标题反而被推下去，扫读时找不到重点。
+///
+/// 标题用 `titleSmall`（14 / w600）而不是 `bodyMedium`（15 / w500）：
+/// 心得进去以后是**读一篇**文章，列表上这两行就是「标题 / 正文开头」。
+/// 两行字号只差 2 且都是常规字重时，读起来像一段被折断的长文；
+/// 标题加重、加粗、加一点字距，才有「标题 → 摘录」的层级。
 class ReflectionNoteRow extends StatelessWidget {
   const ReflectionNoteRow({
     super.key,
@@ -149,9 +154,11 @@ class ReflectionNoteRow extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w500,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        // 标题比摘要大一档、重两档：两行的层级靠这个拉开。
+                        fontWeight: FontWeight.w600,
                         color: scheme.onSurface,
+                        height: 1.35,
                       ),
                     ),
                   ),

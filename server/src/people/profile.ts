@@ -55,8 +55,45 @@ schemaVersion: 1
 
 /** 去掉版本头后的正文。上限按正文算，不把 frontmatter 计入 1500 字。 */
 export function currentBody(markdown: string): string {
-  const stripped = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
-  return stripped.trim();
+  return stripFrontmatter(markdown).trim();
+}
+
+/**
+ * 去掉 YAML 版本头（`---\n schemaVersion: 1 \n---`）。
+ *
+ * 版本头是给迁移用的，不是内容。三个地方必须用它：
+ * 1. 送进模型的「已有摘要」——原来直接把整份 `digest.md` 贴进提示词，
+ *    模型看到 `---` / `schemaVersion: 1` 就照着抄，于是气泡里先出现一条
+ *    分割线、下面一行 `schemaVersion: 1`；
+ * 2. 模型回复落盘前——同一个原因，抄回来的版本头不能再写进文件；
+ * 3. 客户端展示——旧数据里已经混进去的那几份也得显示干净。
+ *
+ * 只剥离开头那一块，正文里的 `---`（分割线）不动。
+ */
+export function stripFrontmatter(markdown: string): string {
+  return markdown.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+}
+
+/**
+ * 连正文中段那份抄进来的版本头一起清掉。
+ *
+ * `stripFrontmatter` 只管开头；但旧数据里已经有模型把版本头抄在第二段的
+ * 情况（开头那份之后）。这里按行剔：`---` 紧邻 `schemaVersion: N` 才算
+ * 版本头，用户自己写的分割线不动。
+ */
+export function stripVersionHeaderNoise(markdown: string): string {
+  const lines = stripFrontmatter(markdown).split("\n");
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (/^schemaVersion\s*:\s*\d+$/.test(line)) {
+      if (kept.length > 0 && kept[kept.length - 1].trim() === "---") kept.pop();
+      if (i + 1 < lines.length && lines[i + 1].trim() === "---") i += 1;
+      continue;
+    }
+    kept.push(lines[i]);
+  }
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function profileHeadingsComplete(markdown: string): boolean {

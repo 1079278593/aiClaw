@@ -71,13 +71,15 @@ class MorePage extends StatelessWidget {
               ]),
               const SizedBox(height: AiSpace.s3),
               // 退出是破坏性动作，单独放、用危险色，不和正常设置混在一条卡片里。
+              // 现在退出只是「换一个账号」：连接页上那条记录还在，
+              // 要彻底清掉令牌用账号卡片上的「移除记录」。
               OutlinedButton(
                 onPressed: controller.logout,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.error,
                   side: BorderSide(color: Theme.of(context).colorScheme.error.withValues(alpha: 0.4)),
                 ),
-                child: const Text('退出并清除令牌'),
+                child: const Text('切换账号'),
               ),
             ],
           );

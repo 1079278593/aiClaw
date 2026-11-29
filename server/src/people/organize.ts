@@ -1,5 +1,5 @@
 import { appendDigest, recordOrganizeOutcome, replaceCurrent, writeProfileIfComplete, type PersonEntry } from "./store.js";
-import { currentBody } from "./profile.js";
+import { currentBody, stripFrontmatter } from "./profile.js";
 
 export const ARCHIVE_MARKER = "<<<档案>>>";
 
@@ -204,10 +204,12 @@ export function buildOrganizeMaterials(
     ORGANIZE_INSTRUCTIONS,
     "",
     "已有摘要：",
-    digest.trim() || "（空）",
+    // 只贴正文，不贴 YAML 版本头。贴了整份文件的话，模型会照着 `---` /
+    // `schemaVersion: 1` 抄进简报，气泡顶部就多出一条分割线和一行版本号。
+    stripFrontmatter(digest).trim() || "（空）",
     "",
     "现有档案：",
-    profile.trim() || "（空）",
+    stripFrontmatter(profile).trim() || "（空）",
     "",
     "这次的原文：",
     renderEntries(entries),
@@ -227,7 +229,7 @@ export function buildAutoOrganizeMaterials(
     AUTO_ORGANIZE_INSTRUCTIONS,
     "",
     "已有摘要：",
-    digest.trim() || "（空）",
+    stripFrontmatter(digest).trim() || "（空）",
     "",
     "现有当前判断：",
     currentBody(current) || "（空）",

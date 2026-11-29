@@ -12,6 +12,9 @@ Future<void> main() async {
   final controller = AppController();
   await controller.loadSaved();
   runApp(AiClawApp(controller: controller));
+  // 用最近的账号自动连一次。放在 runApp 之后：连接页先画出来，
+  // 连不上时用户立刻能看到「为什么」而不是对着一片空白等。
+  await controller.autoConnect();
 }
 
 class AiClawApp extends StatefulWidget {

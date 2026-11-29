@@ -108,30 +108,16 @@ class _SessionListPageState extends State<SessionListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 48,
-        title: ListenableBuilder(
-          listenable: widget.controller,
-          builder: (context, _) {
-            final accountId = widget.controller.config?.accountId ?? '';
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('会话'),
-                if (accountId.isNotEmpty)
-                  Text(
-                    accountId,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: AiTokens.of(context).muted,
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+        // 顶栏只写「会话」。
+        //
+        // 以前标题下面还挂着 `config.accountId`（「default」）。那是服务端的
+        // 租户 id，不是给人看的标题，而且多数人只有一个账号、这一行永远是
+        // 同一串字符。换账号这件事在连接页（有账号列表）和「更多」里都看得见，
+        // 列表页不需要再复述一遍。
+        title: const Text('会话'),
         actions: [
           // 新建从悬浮按钮挪到顶栏：FAB 会一直压住列表最后一条，
           // 而这个动作是「开始一段新对话」，和右上角其它「新建」符号一致。

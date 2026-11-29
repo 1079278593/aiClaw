@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { buildPersonContextSuffix, personIdFromThreadPath } from "./context.js";
-import { splitOrganizeReply, visibleBeforeMarker, applyOrganizeResult } from "./organize.js";
+import { buildOrganizeMaterials, buildAutoOrganizeMaterials, splitOrganizeReply, visibleBeforeMarker, applyOrganizeResult } from "./organize.js";
 import { CURRENT_CHAR_LIMIT, profileHeadingsComplete } from "./profile.js";
 import { parseRecognition } from "./recognize.js";
 import {
@@ -97,6 +97,18 @@ describe("people", () => {
     await appendDigest(person.id, "   \n  ", new Date().toISOString(), dir);
     expect((await getPersonRecord(person.id, dir)).digest).toBe(before.digest);
 
+    // 模型把版本头抄回来时，落盘前要剥掉：否则下次整理又把它当正文喂回去，
+    // 界面上就会先出现一条分割线、再出现一行 `schemaVersion: 1`。
+    await appendDigest(
+      person.id,
+      "---\nschemaVersion: 1\n---\n\n第一段真正的内容。",
+      new Date().toISOString(),
+      dir,
+    );
+    const cleaned = (await getPersonRecord(person.id, dir)).digest;
+    expect(cleaned).toContain("第一段真正的内容。");
+    expect(cleaned.match(/schemaVersion/g) ?? []).toHaveLength(1); // 只剩文件开头那一处
+
     // 构造一个长档案（40 个条目），再砍到只有标题骨架。
     const longProfile = before.profile.replace(
       "## 个人资料\n\n无",
@@ -125,6 +137,21 @@ describe("people", () => {
     const suffix = buildPersonContextSuffix({ id: "abc123", profile: "档案" });
     expect(suffix).toContain("摘要路径：people/abc123/digest.md");
     expect(suffix).not.toContain("不一定与当前对话直接相关");
+  });
+
+  it("组织材料不带 YAML 版本头", async () => {
+    const dir = await setupTestDir("people-materials");
+    const { person } = await createPerson("阿宁", dir);
+    await appendDigest(person.id, "第一段。", new Date().toISOString(), dir);
+    const record = await getPersonRecord(person.id, dir);
+
+    const manual = buildOrganizeMaterials(record.digest, record.profile, [], record.current);
+    expect(manual).toContain("第一段。");
+    // 版本头只该在文件里，不该出现在给模型的材料里。
+    expect(manual).not.toContain("schemaVersion");
+
+    const auto = buildAutoOrganizeMaterials(record.digest, record.current, []);
+    expect(auto).not.toContain("schemaVersion");
   });
 
   it("creates current.md empty and injects it whole when present", async () => {

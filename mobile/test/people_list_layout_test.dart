@@ -74,17 +74,42 @@ void main() {
     });
   }
 
-  testWidgets('顶部不再重复一个「人物」标题', (tester) async {
+  testWidgets('顶部左侧是大标题「人物」，排序与新建都在右侧', (tester) async {
     final controller = AppController(api: _Api(people: _twoPeople))
       ..baseUrl = 'http://x'
       ..token = 't';
     await _pump(tester, controller);
 
-    // 底部导航已经写着「人物」，顶栏再写一遍只是白占一行。
-    expect(find.text('人物'), findsNothing);
-    // 但排序与新建两个动作还在。
-    expect(find.byIcon(Icons.person_add_alt), findsOneWidget);
-    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    // 和其它首页一致：左边说这是哪一页，右边放这一页能做的事。
+    final title = find.text('人物');
+    expect(title, findsOneWidget);
+    final sort = find.byIcon(Icons.schedule);
+    final create = find.byIcon(Icons.person_add_alt);
+    expect(sort, findsOneWidget);
+    expect(create, findsOneWidget);
+
+    // 标题在最左，排序和新建挤在右侧，三者同一行（垂直中线一致）。
+    final titleRect = tester.getRect(title);
+    final sortRect = tester.getRect(sort);
+    final createRect = tester.getRect(create);
+    expect(sortRect.left, greaterThan(titleRect.right),
+        reason: '「最近」应该在标题右侧，不再占着左上角');
+    expect(sortRect.center.dx, lessThan(createRect.center.dx),
+        reason: '排序在新建左边');
+    expect((titleRect.center.dy - sortRect.center.dy).abs(), lessThan(8),
+        reason: '标题与右侧动作应在同一行');
+  });
+
+  testWidgets('排序在最右两个动作里靠左：新建是行末那颗按钮', (tester) async {
+    final controller = AppController(api: _Api(people: _twoPeople))
+      ..baseUrl = 'http://x'
+      ..token = 't';
+    await _pump(tester, controller);
+
+    final screenWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final createRect = tester.getRect(find.byIcon(Icons.person_add_alt));
+    // 新建按钮贴着右边（图标本身在内边距里，离屏幕右边缘 16 上下）。
+    expect(screenWidth - createRect.right, lessThanOrEqualTo(20));
   });
 
   testWidgets('嵌入式列表也不再自己起一个标题栏', (tester) async {

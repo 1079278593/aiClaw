@@ -86,13 +86,13 @@ void main() {
 
     // 「服务与模型」「关于」和退出逐级往下，320×640 一屏放不下：
     // 先滚到最底，再回来看中间那几项还在不在。
-    await tester.scrollUntilVisible(find.text('退出并清除令牌'), 200);
+    await tester.scrollUntilVisible(find.text('切换账号'), 200);
     await tester.pump();
     expect(find.text('服务与模型'), findsOneWidget);
     await tester.pump();
     expect(find.text('关于'), findsOneWidget);
     // 退出是破坏性动作，用描边按钮而不是和普通设置混在一张卡里。
-    expect(find.widgetWithText(OutlinedButton, '退出并清除令牌'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, '切换账号'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
