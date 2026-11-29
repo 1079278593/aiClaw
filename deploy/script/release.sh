@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 发布菜单：NAS、fir（仅 iOS）、提交并推到 GitHub。
 #
-#   ./deploy/script/release.sh            交互选择，直接回车等于全部
-#   ./deploy/script/release.sh 1          全部
+#   ./deploy/script/release.sh            菜单模式：一项跑完回到菜单，输入 0 / q 退出
+#   ./deploy/script/release.sh 1          只做这一项，跑完即退出（脚本调用用这个）
 #   ./deploy/script/release.sh --nas      进入 NAS 菜单：快速发版，或只导出 tar
 #   ./deploy/script/release.sh --fir
 #   ./deploy/script/release.sh --git
@@ -11,6 +11,9 @@
 # 然后 NAS、fir。发版号和 App 构建号是打包时才写回的，最后再提交一次并推送。
 # 这台 Mac 没有 Android SDK，fir 只发 iOS。
 set -euo pipefail
+
+# 自己的绝对路径。菜单模式要用它把「这一项」交给子进程去跑（见文件末尾）。
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -27,10 +30,14 @@ usage() {
   cat <<'EOF'
 用法: ./deploy/script/release.sh [1|--all|2|--nas|3|--fir|4|--git]
 
+不带参数时进入菜单：做完一项会回到菜单，可以直接接着做下一项，
+输入 0 或 q 退出。带上下面的参数则只做那一项、做完就退出。
+
   1  全部：提交、NAS、fir（iOS）、再提交发版号并推到 GitHub（默认）
   2  NAS：再选「快速发版」或「只导出 tar」
   3  只发布到 fir（iOS）
   4  只提交并推到 GitHub
+  0  取消 / 退出
 EOF
 }
 
@@ -262,41 +269,77 @@ run_all() {
   REPORT_ALL="完成"
 }
 
+# ---- 单项执行 ----------------------------------------------------------------
+#
+# 这一段只负责「做一件事」，不负责循环。菜单模式会把选中的项交给一个新的
+# 子进程（`"$SELF" "$choice"`）去跑，于是：
+#   1. `fail` 的 `exit 1`、`set -e` 的中断、`trap ... EXIT` 打的发布报告，
+#      都只结束**这一轮**，不会把菜单连同终端一起带走；
+#   2. 跑完（成功或失败）菜单还在原地，可以直接接着输入下一项，
+#      不用关掉终端窗口再双击一次。
+run_one() {
+  local choice="$1"
+  case "$choice" in
+    1|--all) REPORT_ENABLED=1; run_all ;;
+    2|--nas) publish_nas_menu ;;
+    3|--fir) publish_fir "更新" ;;
+    4|--git)
+      REPORT_ENABLED=1
+      preflight_git
+      local message=""
+      if dirty; then
+        message="$(ask_message)" || fail "提交说明不能为空"
+        commit_and_push "$message"
+      else
+        echo "[release] 没有需要提交的改动，只推送已有提交。"
+        push_github || fail "推送 GitHub 失败"
+        REPORT_GIT="已推送（$(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)）"
+        REPORT_ALL="完成"
+      fi
+      ;;
+    *) fail "无效选择: $choice" ;;
+  esac
+}
+
+print_menu() {
+  echo "1) 全部：NAS、fir（iOS）、提交并推到 GitHub"
+  echo "2) NAS：快速发版，或只导出 tar"
+  echo "3) 只发布到 fir（iOS）"
+  echo "4) 只提交并推到 GitHub"
+  echo "0) 退出"
+}
+
+# ---- 入口 --------------------------------------------------------------------
+
 choice="${1:-}"
 case "$choice" in
   -h|--help) usage; exit 0 ;;
 esac
 
-if [[ -z "$choice" ]]; then
-  echo "1) 全部：NAS、fir（iOS）、提交并推到 GitHub"
-  echo "2) NAS：快速发版，或只导出 tar"
-  echo "3) 只发布到 fir（iOS）"
-  echo "4) 只提交并推到 GitHub"
-  echo "0) 取消"
-  read -r -p "请选择 [1-4，默认 1]: " choice
-  choice="${choice:-1}"
+# 带参数：只做那一项，做完退出。给脚本调用和习惯打 `release.sh 1` 的人保留。
+if [[ -n "$choice" ]]; then
+  run_one "$choice"
+  echo "[release] 完成。"
+  exit 0
 fi
 
-case "$choice" in
-  1|--all) REPORT_ENABLED=1; run_all ;;
-  2|--nas) publish_nas_menu ;;
-  3|--fir) publish_fir "更新" ;;
-  4|--git)
-    REPORT_ENABLED=1
-    preflight_git
-    message=""
-    if dirty; then
-      message="$(ask_message)" || fail "提交说明不能为空"
-      commit_and_push "$message"
-    else
-      echo "[release] 没有需要提交的改动，只推送已有提交。"
-      push_github || fail "推送 GitHub 失败"
-      REPORT_GIT="已推送（$(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)）"
-      REPORT_ALL="完成"
-    fi
-    ;;
-  0) echo "[release] 已取消"; exit 0 ;;
-  *) fail "无效选择: $choice" ;;
-esac
-
-echo "[release] 完成。"
+# 无参数（双击 .command 走这条）：菜单循环。
+#
+# 每一项都开子进程跑，原因见 `run_one` 上面那段注释：本轮怎么失败都不影响
+# 菜单本身。`|| true` 是必需的——`set -e` 下子进程非零退出会结束整个脚本，
+# 那正是我们要避免的「发一次版就得重开一次窗口」。
+while :; do
+  echo ""
+  print_menu
+  # 读不到输入（标准输入被关掉）时退出，避免死循环刷菜单。
+  read -r -p "请选择 [1-4，0 退出]: " choice || break
+  choice="${choice:-}"
+  case "$choice" in
+    ""|0|q|Q|quit|exit) echo "[release] 已退出。"; break ;;
+  esac
+  # 单次调用前把光标放到下一行的空行后面，两次输出之间留一点呼吸。
+  echo ""
+  "$SELF" "$choice" || true
+  echo ""
+  echo "[release] 这一项结束了，菜单还在，可以接着选。"
+done
