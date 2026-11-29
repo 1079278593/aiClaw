@@ -86,9 +86,9 @@ src/
 │   ├── store.ts          # 增删改查、按日期归夹、批量导入
 │   └── media.ts          # 附件读写
 ├── people/               # 人物资料（people/ 顶层目录）
-│   ├── store.ts          # 档案 / 原文 / 历史简报
+│   ├── store.ts          # 档案 / 原文 / 摘要 / 当前判断
 │   ├── profile.ts        # 档案行数与「砍半」保护
-│   └── context.ts        # 咨询上下文注入
+│   └── context.ts        # 对话上下文注入
 ├── llm/                  # LLM provider layer
 │   ├── index.ts          # createProvider() factory
 │   ├── types.ts          # LLMProvider interface, CompletionOptions, UsageRecord

@@ -10,12 +10,13 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import 'chat_page.dart';
-import 'person_chat_list.dart';
+import 'person_drawer.dart';
 
 /// 人物页的四块。
 ///
-/// 页签按「原文 → 经过摘要 → 档案 → 对话」的顺序排：前三个是这个人的资料，
-/// 最后一个是带着这些资料去问。原来叫「历史简报」和「咨询」，名字对不上内容。
+/// 页签按「原文 → 摘要 → 档案 → 对话」的顺序排：前三个是这个人的资料，
+/// 最后一个是带着这些资料去问。名字对不上内容的那两个已经改过：
+/// 「历史简报」→「摘要」，「咨询」→「对话」。
 enum PersonPane { raw, digest, profile, consult }
 
 class PersonPage extends StatefulWidget {
@@ -123,6 +124,9 @@ class _PersonPageState extends State<PersonPage>
   Timer? _organizePoll;
   String? _chatId;
   List<SessionSummary> _chats = [];
+  /// 抽屉要在 AppBar 的回调里打开，而 `State.context` 位于 Scaffold 之上，
+  /// 拿不到它的 `ScaffoldState`，只能自己留一个 key。
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   PersonDraft get _draft => widget.controller.draftForPerson(widget.personId);
 
@@ -527,6 +531,12 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Future<void> _editEntry(_RawEntry entry) async {
+    // 键盘是一级事件：开着键盘时，点气泡只收起键盘，不改开编辑框。
+    // 以前这条路径是「键盘消失 + 立刻弹修改窗 + 取消后又把键盘弹回来」，来回打架。
+    if (_inputFocus.hasFocus) {
+      _inputFocus.unfocus();
+      return;
+    }
     final saved = await showDialog<_EntryEdit>(
       context: context,
       builder: (context) => _EntryEditDialog(entry: entry),
@@ -633,18 +643,28 @@ class _PersonPageState extends State<PersonPage>
     }
   }
 
-  /// 切到对话页时才需要一份会话；没有就现在建。
-  Future<void> _ensureChat() async {
-    if (_chatId != null) {
-      widget.controller.adoptPersonSession(_chatId!);
+  void _selectChat(String id) {
+    _closeDrawer();
+    if (id.isEmpty) {
+      setState(() => _chatId = null);
       return;
     }
+    setState(() {
+      _chatId = id;
+      _pane = PersonPane.consult;
+    });
+    widget.controller.adoptPersonSession(id);
+  }
+
+  /// 新建一条会话并直接进入对话页。
+  Future<void> _createChatAndOpen() async {
     try {
       final created = await widget.controller.createPersonSession(widget.personId);
       if (!mounted || created.id.isEmpty) return;
       setState(() {
         _chats = [created, ..._chats.where((session) => session.id != created.id)];
         _chatId = created.id;
+        _pane = PersonPane.consult;
       });
       widget.controller.adoptPersonSession(created.id);
     } on ApiException catch (error) {
@@ -653,68 +673,7 @@ class _PersonPageState extends State<PersonPage>
     }
   }
 
-  void _selectChat(String id) {
-    if (id.isEmpty) {
-      setState(() => _chatId = null);
-      return;
-    }
-    setState(() => _chatId = id);
-    widget.controller.adoptPersonSession(id);
-    Navigator.of(context).maybePop();
-  }
-
-  /// 手机端从右侧滑出 3/4 宽。列表里有新建、切换、改名、删除和自动整理开关，
-  /// 人物页顶栏因此不再需要「分析」那一排按钮。
-  Future<void> _openChatList() async {
-    final width = MediaQuery.sizeOf(context).width;
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: '对话列表',
-      barrierColor: Colors.black54,
-      transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (context, _, _) {
-        return Align(
-          alignment: Alignment.centerRight,
-          child: Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: SizedBox(
-              width: width * 0.75,
-              height: double.infinity,
-              child: SafeArea(
-                left: false,
-                child: PersonChatList(
-                  controller: widget.controller,
-                  personId: widget.personId,
-                  currentId: _chatId,
-                  onSelect: _selectChat,
-                  footer: AutoOrganizeTile(
-                    controller: widget.controller,
-                    statusText: _organizeStatusText(),
-                    failed: _organizeFailed,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-      transitionBuilder: (context, animation, _, child) {
-        final curve = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(1, 0),
-            end: Offset.zero,
-          ).animate(curve),
-          child: child,
-        );
-      },
-    );
-    if (!mounted) return;
-    await _loadChats();
-  }
-
-  /// 对话页顶部的会话名与滑出入口。没有会话时只显示「新建对话」。
+  /// 对话页顶部：会话名 + 打开抽屉的「列表」入口。
   Widget _chatHeader() {
     var title = '';
     for (final session in _chats) {
@@ -736,12 +695,12 @@ class _PersonPageState extends State<PersonPage>
         ),
         if (_chatId != null)
           TextButton.icon(
-            onPressed: _openChatList,
+            onPressed: _openDrawer,
             icon: const Icon(Icons.list, size: 18),
             label: const Text('列表'),
           )
         else
-          TextButton(onPressed: _ensureChat, child: const Text('新建对话')),
+          TextButton(onPressed: _createChatAndOpen, child: const Text('新建对话')),
       ],
     );
   }
@@ -749,7 +708,40 @@ class _PersonPageState extends State<PersonPage>
   @override
   Widget build(BuildContext context) {
     final content = _error != null ? Center(child: Text(_error!)) : _body();
+    // 抽屉同时是导航和会话列表：原文 / 摘要 / 档案 / 新建对话 四行，
+    // 分割线下面是这个人的对话。手机上从右边缘往左滑即可拉出。
+    final drawer = PersonDrawer(
+      controller: widget.controller,
+      personId: widget.personId,
+      currentChatId: _chatId,
+      currentPane: switch (_pane) {
+        PersonPane.raw => 'raw',
+        PersonPane.digest => 'digest',
+        PersonPane.profile => 'profile',
+        PersonPane.consult => 'consult',
+      },
+      onSelectPane: (key) {
+        _closeDrawer();
+        _setPane(switch (key) {
+          'digest' => PersonPane.digest,
+          'profile' => PersonPane.profile,
+          _ => PersonPane.raw,
+        });
+      },
+      onSelectChat: _selectChat,
+      onCreateChat: () {
+        _closeDrawer();
+        _createChatAndOpen();
+      },
+      footer: AutoOrganizeTile(
+        controller: widget.controller,
+        statusText: _organizeStatusText(),
+        failed: _organizeFailed,
+      ),
+    );
     if (widget.embedded) {
+      // iPad / 宽屏：中栏和右栏是并排的，页签仍留在顶部，不吃掉手势。
+      // 抽屉只属于手机那一版（整页一个人、没有并排的会话栏）。
       return Column(
         children: [
           _paneBar(),
@@ -758,15 +750,38 @@ class _PersonPageState extends State<PersonPage>
       );
     }
     return Scaffold(
+      key: _scaffoldKey,
       appBar: AppBar(
         title: GestureDetector(onTap: _rename, child: Text(_name)),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(48),
-          child: _paneBar(),
-        ),
+        actions: [
+          IconButton(
+            onPressed: _openDrawer,
+            icon: const Icon(Icons.menu_open),
+            tooltip: '原文 / 摘要 / 档案 / 对话',
+          ),
+        ],
       ),
-      body: _body(),
+      endDrawer: Drawer(width: MediaQuery.sizeOf(context).width * 0.75, child: drawer),
+      // 从右边缘往左滑拉出抽屉（手指从右侧划向左，和系统「返回」的从左往右相反）。
+      // 默认热区只有 20，太窄不好触发，放宽到 56：系统手势会跟着手指走，
+      // 比「甩一下才弹」自然。正文里的横向拖选不受影响，因为热区只贴右边缘。
+      drawerEdgeDragWidth: 56,
+      body: content,
     );
+  }
+
+  void _openDrawer() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null || !scaffold.hasEndDrawer || scaffold.isEndDrawerOpen) return;
+    scaffold.openEndDrawer();
+  }
+
+  /// 关抽屉用 `ScaffoldState` 自己的方法。
+  /// `Navigator.maybePop` 能关，但当页面本身是根路由时会把整个页面弹掉。
+  void _closeDrawer() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null || !scaffold.isEndDrawerOpen) return;
+    scaffold.closeEndDrawer();
   }
 
   /// 四个页签常驻。以前只有「阶段摘要 / 档案 / 对话」三个按钮，进了档案或对话就回不到原文，
@@ -826,7 +841,17 @@ class _PersonPageState extends State<PersonPage>
   Widget _rawPane() {
     return Column(
       children: [
-        Expanded(child: _entryList()),
+        // 点空白处只收键盘。键盘开着的时候输入框是焦点，任何点击都先让位给「收起键盘」，
+        // 不要在这一下里顺带弹窗或改状态。
+        Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              if (_inputFocus.hasFocus) _inputFocus.unfocus();
+            },
+            child: _entryList(),
+          ),
+        ),
         _composer(),
       ],
     );
@@ -946,32 +971,40 @@ class _PersonPageState extends State<PersonPage>
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
         child: Column(
           children: [
+            // 「自己 / 对方 / 自述」是一个三选一，不是「开关 + 另一个开关」。
+            // 以前用 Switch 加一个会变字的「自述」按钮，进自述时「自己」那一段
+            // 还会整个消失，看不出当前处在哪一档。
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 0, label: Text('自己')),
+                  ButtonSegment(value: 1, label: Text('对方')),
+                  ButtonSegment(value: 2, label: Text('自述')),
+                ],
+                selected: {_draft.note ? 2 : (_draft.mine ? 0 : 1)},
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity(horizontal: -2, vertical: -2),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onSelectionChanged: (value) {
+                  final next = value.first;
+                  setState(() {
+                    _draft.note = next == 2;
+                    // 切到自述时保留上一次站哪一边，切回来不用重选。
+                    if (next != 2) _draft.mine = next == 0;
+                  });
+                },
+              ),
+            ),
             Row(
               children: [
-                if (!_draft.note)
-                  Row(
-                    children: [
-                      const Text('自己'),
-                      Switch(
-                        value: _draft.mine,
-                        onChanged: (value) =>
-                            setState(() => _draft.mine = value),
-                      ),
-                    ],
-                  ),
-                TextButton(
-                  onPressed: () => setState(() => _draft.note = !_draft.note),
-                  child: Text(_draft.note ? '自述中' : '自述'),
-                ),
                 _micButton(),
                 IconButton(
                   onPressed: _pickImages,
                   icon: const Icon(Icons.photo_outlined),
                 ),
-              ],
-            ),
-            Row(
-              children: [
                 Expanded(
                   child: TextField(
                     controller: _input,
@@ -979,6 +1012,11 @@ class _PersonPageState extends State<PersonPage>
                     scrollController: _inputScroll,
                     minLines: 1,
                     maxLines: 5,
+                    // 三档不是「谁说的」三个并列选项：前两档是原话（标说话人），
+                    // 自述是我写下的经过/想法。提示语按档变化，说清这一条会存成什么。
+                    decoration: InputDecoration(
+                      hintText: _draft.note ? '写下经过、想法或情境' : '记一句原话',
+                    ),
                   ),
                 ),
                 IconButton(
@@ -1099,7 +1137,7 @@ class _PersonPageState extends State<PersonPage>
             const Text('还没有对话'),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: _ensureChat,
+              onPressed: _createChatAndOpen,
               icon: const Icon(Icons.add),
               label: const Text('新建对话'),
             ),

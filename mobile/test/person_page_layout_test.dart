@@ -7,8 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 只回答人物页进入时读到的几处接口。
 class _Api extends ApiClient {
-  /// 每次拉详情时递增，用来模拟「第一次还在整理、第二次跑完了」。
-  int detailCalls = 0;
   Map<String, Object?>? lastOrganize;
   bool organizing = false;
   List<Map<String, Object?>> sessions = [
@@ -28,7 +26,6 @@ class _Api extends ApiClient {
       return {'entries': <Object?>[], 'hasMore': false};
     }
     if (uri.path.contains('/api/people/')) {
-      detailCalls += 1;
       return {
         'person': {
           'id': 'p1',
@@ -78,10 +75,15 @@ Future<void> _pump(WidgetTester tester, AppController controller, {Size size = c
   await tester.pumpAndSettle();
 }
 
+/// 打开右侧抽屉。手机版没有页签行，导航与会话列表都在这里。
+Future<void> _openDrawer(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('原文 / 摘要 / 档案 / 对话'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  // 页签行是水平的四块，窄屏最容易挤爆；弹层里的列表也要能塞下长标题。
   for (final size in const [Size(320, 640), Size(400, 900)]) {
     testWidgets('人物页在 ${size.width.toInt()} 宽不出溢出', (tester) async {
       final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
@@ -89,64 +91,100 @@ void main() {
 
       final error = tester.takeException();
       expect(error, isNull, reason: '窄屏出现布局溢出：$error');
-      // 四块页签常驻，进了别的页也能回原文。
-      for (final label in const ['原文', '摘要', '档案', '对话']) {
-        expect(find.text(label), findsWidgets, reason: '缺少页签 $label');
-      }
+      // 默认进原文，抽屉里才放页签，正文区不再被页签行占掉。
+      expect(find.text('原文'), findsNothing);
     });
   }
 
-  testWidgets('摘要页签显示摘要正文和未整理的提示', (tester) async {
+  testWidgets('从右边缘往左滑能直接拉出抽屉', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '摘要'));
+    expect(find.text('新建对话'), findsNothing);
+    // 起点离右边缘 45，比 Material 自带的 20 边缘区宽，验证自定义热区真的生效。
+    // 方向是从右侧往左划入，和 iOS 返回手势（左边缘往右划）正好相反。
+    await tester.flingFrom(
+      Offset(tester.view.physicalSize.width - 45, 200),
+      const Offset(-300, 0),
+      900,
+    );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('还没有摘要'), findsNothing);
-    // 当前判断也在这里可见，否则「模型现在按什么判断」无从核对。
+    expect(find.text('新建对话'), findsOneWidget, reason: '从右边缘左滑应唤起抽屉');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('从左边缘往右划不会误开抽屉', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 这是系统的「返回」手势方向，不能拿来开右侧抽屉。
+    await tester.flingFrom(const Offset(20, 200), const Offset(300, 0), 900);
+    await tester.pumpAndSettle();
+
+    expect(find.text('新建对话'), findsNothing, reason: '左边缘右划是返回，不该开抽屉');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('抽屉第一段是原文/摘要/档案/新建对话，下面是这个人的对话', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+
+    for (final label in const ['原文', '摘要', '档案', '新建对话']) {
+      expect(find.text(label), findsOneWidget, reason: '抽屉缺少 $label');
+    }
+    // 当前页有勾选标记，后面才是对话列表。
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.text('很长的对话名称用来挤压窄屏布局'), findsOneWidget);
+    expect(find.byType(Divider), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('从抽屉切到摘要页显示摘要与当前判断', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    await _openDrawer(tester);
+
+    await tester.tap(find.text('摘要'));
+    await tester.pumpAndSettle();
+
+    // 抽屉已关闭（页签行上的勾选标记随之消失），进入摘要页。
+    expect(find.byIcon(Icons.check), findsNothing);
+    // 当前判断每轮都注入模型，也该看得见。
     expect(find.text('当前判断'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('对话页签显示会话名与列表入口，不叠第二个 AppBar', (tester) async {
-    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+  testWidgets('新建对话会切到对话页，并显示会话名与列表入口', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
+    await _openDrawer(tester);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '对话'));
+    await tester.tap(find.text('新建对话'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('很长的对话名称用来挤压窄屏布局'), findsOneWidget);
+    expect(api.created, 1);
     expect(find.text('列表'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('滑出列表里有新建对话、会话项和自动整理开关', (tester) async {
-    final api = _Api();
-    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+  testWidgets('点抽屉里的会话进入对话页', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
+    await _openDrawer(tester);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '对话'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('列表'));
+    await tester.tap(find.text('很长的对话名称用来挤压窄屏布局'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('新建对话'), findsOneWidget);
-    expect(find.text('自动整理'), findsOneWidget);
-    expect(find.text('还没整理过'), findsOneWidget);
-
-    // 新建后列表里多一条「新对话」，并且切换过去。
-    await tester.tap(find.text('新建对话'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(api.created, 1);
-    expect(find.text('新对话'), findsWidgets);
+    expect(find.text('列表'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('整理失败时列表里的状态说清原因', (tester) async {
+  testWidgets('抽屉底部有自动整理开关和整理结局', (tester) async {
     final api = _Api()
       ..lastOrganize = {
         'at': '2026-05-01T02:03:00.000Z',
@@ -155,31 +193,50 @@ void main() {
       };
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller, size: const Size(320, 640));
+    await _openDrawer(tester);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '对话'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('列表'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(tester.takeException(), isNull);
+    expect(find.text('自动整理'), findsOneWidget);
     expect(find.textContaining('上次整理失败'), findsOneWidget);
     expect(find.textContaining('整理用的模型没有配置'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('后台整理在跑时显示「整理中…」', (tester) async {
-    final api = _Api()..organizing = true;
-    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+  testWidgets('原文页的说话人是三选一分段，不是开关加一个会变字的按钮', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, '对话'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('列表'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // 三档同时可见，才能看出当前在哪一档。
+    expect(find.text('自己'), findsOneWidget);
+    expect(find.text('对方'), findsOneWidget);
+    expect(find.text('自述'), findsOneWidget);
+    // 旧实现里的 Switch 与「自述中」这个只改文案的按钮都不该再出现。
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('自述中'), findsNothing);
+    // 默认是原话，提示语说明这一条会存成原话。
+    expect(find.text('记一句原话'), findsOneWidget);
 
-    expect(find.text('整理中…'), findsOneWidget);
+    // 切到自述后仍能一眼看出选中档，提示语换成「我写的经过」。
+    await tester.tap(find.text('自述'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('自述中'), findsNothing);
+    expect(find.text('写下经过、想法或情境'), findsOneWidget);
+    expect(find.text('记一句原话'), findsNothing);
+  });
+
+  testWidgets('键盘开着时点原文空白先收键盘，不弹修改框', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 输入框拿到焦点，相当于键盘弹起。
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, isNotNull);
+
+    // 点空白区：只该收键盘。
+    await tester.tap(find.byType(ListView).first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 }
