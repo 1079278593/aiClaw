@@ -115,4 +115,32 @@ void main() {
     await tester.pump();
     expect(_inputFocused(tester), isTrue, reason: '滚动看对话不该顺手收键盘');
   });
+
+  testWidgets('打开会话直接停在最新一条，不用手动往下滑', (tester) async {
+    final controller = _seededController();
+    final runtime = controller.machine.runtimeOf('s1');
+    // 塞够多，让列表高度明显超出一屏：这样「停在第一条」和「停在最新一条」
+    // 的滚动位置差异才可观察。
+    for (var index = 0; index < 40; index += 1) {
+      runtime.messages.add(
+        DisplayMessage(id: 'm-$index', role: 'assistant', text: '第 $index 条消息内容'),
+      );
+    }
+    await _pump(tester, controller);
+    // 首帧只量出屏幕内的高度，贴底要跨几帧才稳定，多泵几帧。
+    for (var i = 0; i < 10; i += 1) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    // 直接读 ListView 自己的 controller，避免匹配到订阅了多个 Scrollable 的歧义。
+    final listView = tester.widget<ListView>(find.byType(ListView).first);
+    final position = listView.controller!.position;
+    expect(position.maxScrollExtent, greaterThan(0), reason: '前置条件：列表要能滚动');
+    // 允许几像素误差：文本行高与 padding 的取整。
+    expect(
+      position.pixels,
+      closeTo(position.maxScrollExtent, 2),
+      reason: '进入会话应当直接滚到底部看最新消息',
+    );
+  });
 }

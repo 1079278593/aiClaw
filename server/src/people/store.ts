@@ -208,6 +208,37 @@ async function assertNamesFree(labels: string[], selfId: string | undefined, use
   }
 }
 
+/**
+ * 修复旧版本留下的脏名字。
+ *
+ * 旧版 `profileField` 用 `\s*` 解析，空字段会跨行把下一行当成自己的值，
+ * 于是 `meta.json` 里写进了 `"- 简称："` 这类幽灵名字。它会让
+ * `assertNamesFree` 在保存任何档案时误报「已经有这个人」。
+ *
+ * 以 `profile.md` 为准修正（它是人在界面上编辑的那份），而不是相信 meta。
+ * 只在真的不一致时写盘，且只动名字三个字段：游标（organizedAt 等）由
+ * `personFile` 原样带出去，不会丢。
+ */
+async function healNames(id: string, person: Person, userDataDir?: string): Promise<Person> {
+  let markdown: string;
+  try {
+    markdown = await readFile(path.join(personDir(id, userDataDir), "profile.md"), "utf-8");
+  } catch {
+    // 没有档案（刚建一半）时没有可信来源，保持原样。
+    return person;
+  }
+  const names = namesFromProfile(markdown);
+  if (!names.name) return person;
+  const same =
+    names.name === person.name &&
+    names.nicknames.join("\u0000") === person.nicknames.join("\u0000") &&
+    names.shortNames.join("\u0000") === person.shortNames.join("\u0000");
+  if (same) return person;
+  const next: Person = { ...person, ...names };
+  await savePerson(next, userDataDir).catch(() => undefined);
+  return next;
+}
+
 export async function listPeople(userDataDir?: string): Promise<Person[]> {
   let names: string[] = [];
   try {
@@ -219,7 +250,7 @@ export async function listPeople(userDataDir?: string): Promise<Person[]> {
   const people: Person[] = [];
   for (const name of names) {
     try {
-      people.push(await readPerson(name, userDataDir));
+      people.push(await healNames(name, await readPerson(name, userDataDir), userDataDir));
     } catch (error) {
       if (!(error instanceof PeopleError)) throw error;
     }

@@ -75,6 +75,20 @@ class _ChatPageState extends State<ChatPage> {
     widget.controller.ensureDraft();
     widget.controller.addListener(_stickToEnd);
     _input.addListener(_scheduleSuggest);
+    // 打开会话就该看到最新一条，而不是从第一条往下滑。
+    _jumpToEndAfterLayout();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 同一个页面换了会话（人物页在四个页签间复用它）：旧会话的滚动位置
+    // 会留在新的 ListView 上，必须重新标记为「首次进入」，让它直接到底。
+    if (oldWidget.sessionId != widget.sessionId) {
+      _jumpedToEnd = false;
+      _scroll.jumpTo(0);
+      _jumpToEndAfterLayout();
+    }
   }
 
   @override
@@ -86,10 +100,46 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
+  /// 是否已经做过「首次进入直接到底」。
+  ///
+  /// 打开会话时用户要看的是**最新一条**，但消息列表是 `ListView.builder`：
+  /// 首帧只量出屏幕内的高度，`maxScrollExtent` 还没算准，所以不能只在
+  /// 第一帧跳一次，得在接下来的几帧里持续贴底，直到列表高度稳定。
+  var _jumpedToEnd = false;
+
+  /// 贴底还在等待中的帧数。给异步加载回来的历史留出布局时间。
+  var _stickFrames = 0;
+
+  /// 首次进入：无条件贴底（此时离底部很远也必须跳，不是「用户在读历史」）。
+  void _jumpToEndAfterLayout() {
+    _stickFrames = 8;
+    WidgetsBinding.instance.addPostFrameCallback(_stickFrame);
+  }
+
+  void _stickFrame(Duration _) {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (position.maxScrollExtent > 0) {
+      _scroll.jumpTo(position.maxScrollExtent);
+      _jumpedToEnd = true;
+    }
+    if (_stickFrames > 0) {
+      _stickFrames--;
+      WidgetsBinding.instance.addPostFrameCallback(_stickFrame);
+    }
+  }
+
   void _stickToEnd() {
+    // 还没贴过底：这一份历史是刚加载完的，直接到底，别管当前离底部多远。
+    if (!_jumpedToEnd) {
+      _jumpToEndAfterLayout();
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       final position = _scroll.position;
+      // 已经跳到底部的常规情况：只有用户本来就在底部附近，才继续跟随新消息。
+      // 用户主动往上翻看历史时（离底部 > 160）不再抢滚动位置。
       if (position.maxScrollExtent - position.pixels > 160) return;
       _scroll.jumpTo(position.maxScrollExtent);
     });
@@ -235,7 +285,7 @@ class _ChatPageState extends State<ChatPage> {
                       // 而那句话永远是同一句（档案总是自动带上），等于每次都在
                       // 重复同一句没有变化的说明，还占掉一行高度。
                       // 事实用一个小徽章说清就够；动作收成一个紧凑按钮。
-                      if (widget.consult != null) _consultBar(streaming),
+                      if (widget.consult != null) _consultBar(streaming, runtime),
                       Row(
                         children: [
                           Expanded(
@@ -251,15 +301,8 @@ class _ChatPageState extends State<ChatPage> {
                               decoration: const InputDecoration(hintText: '输入消息，@ 选文件，/ 选命令'),
                             ),
                           ),
-                          // 嵌在人物页时没有导航栏放那几个图标按钮。模型、领域、
-                          // 压缩、附图都是只有这里才有的入口，删了就少一半功能，
-                          // 所以收成输入框右侧的一个「更多」，点开还是原来那张菜单。
-                          if (widget.embedded)
-                            IconButton(
-                              onPressed: () => _showCompactActions(context),
-                              icon: const Icon(Icons.more_horiz),
-                              tooltip: '模型与更多',
-                            ),
+                          // 模型 / 领域 / 附图 / 压缩 / 附带文档这几个入口已经
+                          // 上移到「整理」那一行，这里不再重复一个「⋯」菜单。
                           IconButton(
                             onPressed: () {
                               if (streaming) {
@@ -287,107 +330,25 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 嵌入式模式下被收起来的那些按钮。
+  /// 输入框上方那一行。
   ///
-  /// 有导航栏时它们是 AppBar 的图标；嵌进人物页后导航栏归人物页，这里用
-  /// 一个菜单承接，避免「换个位置功能就少一半」。
-  void _showCompactActions(BuildContext context) {
-    final runtime = widget.controller.machine.runtimeOf(widget.sessionId);
-    final items = <Widget>[
-      ListTile(
-        leading: const Icon(Icons.tune),
-        title: const Text('模型'),
-        onTap: () {
-          Navigator.pop(context);
-          _pickModel(context);
-        },
-      ),
-      ListTile(
-        leading: Badge(
-          isLabelVisible: (runtime.experts?.isNotEmpty ?? false),
-          label: Text('${runtime.experts?.length ?? 0}'),
-          child: const Icon(Icons.bookmarks_outlined),
-        ),
-        title: const Text('领域'),
-        subtitle: runtime.experts?.isNotEmpty == true
-            ? Text(runtime.experts!.join('、'), maxLines: 1, overflow: TextOverflow.ellipsis)
-            : null,
-        onTap: () {
-          Navigator.pop(context);
-          showExpertsSheet(context, controller: widget.controller, sessionId: widget.sessionId);
-        },
-      ),
-      ListTile(
-        leading: const Icon(Icons.photo_library_outlined),
-        title: const Text('从相册添加图片'),
-        onTap: () {
-          Navigator.pop(context);
-          _pickImage();
-        },
-      ),
-      ListTile(
-        leading: const Icon(Icons.compress),
-        title: const Text('压缩'),
-        onTap: () {
-          Navigator.pop(context);
-          _compact();
-        },
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.attach_file),
-        title: const Text('附带当前文档'),
-        value: widget.controller.attachDocument,
-        onChanged: (value) {
-          Navigator.pop(context);
-          widget.controller.setAttachDocument(value);
-        },
-      ),
-    ];
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (context) => SafeArea(child: ListView(children: items)),
-    );
-  }
-
-  /// 输入框上方那一行：档案徽章 + 「整理」。
+  /// 以前这里放「谁的档案」徽章 + 「整理」，而模型 / 领域 / 附图 / 压缩 / 附带文档
+  /// 收在输入框右边的「⋯」菜单里——两处都是低频入口，却占了两块地方。
   ///
-  /// 两个元素一左一右，中间留空。徽章点一下没有动作（它是个事实，不是按钮），
-  /// 但带 tooltip 说明档案是怎么来的，避免「为什么每次都带着」的疑问。
-  Widget _consultBar(bool streaming) {
+  /// 现在合成一行：左边是「整理」这个**动作**，右边是其余入口。
+  /// 徽章去掉是因为名字就在上方标题里，同一个名字再写一遍没有信息量。
+  Widget _consultBar(bool streaming, SessionRuntime runtime) {
     final consult = widget.consult!;
     final canOrganize = !streaming && consult.canOrganize;
+    // 导航栏已经放了一份时（非嵌入式），这里只补「整理」，
+    // 否则同一排按钮会出现两次。
+    final showExtras = widget.embedded;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
-          Tooltip(
-            message: '每次提问都会带上${consult.name}的档案',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.badge_outlined, size: 13),
-                  const SizedBox(width: 4),
-                  // 只留名字，不写「带上…的档案」：徽章的位置和图标已经说明了
-                  // 「这是关于谁的上下文」，再写一整句就是重复。
-                  Text(
-                    consult.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const Spacer(),
           // 整理是低频动作，收成小号文字按钮；跑着的时候禁用，不留一个假按钮。
-          TextButton(
+          TextButton.icon(
             onPressed: canOrganize
                 ? () {
                     widget.onOrganizeSent?.call();
@@ -400,10 +361,76 @@ class _ChatPageState extends State<ChatPage> {
               minimumSize: const Size(0, 32),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: const Text('整理'),
+            icon: const Icon(Icons.auto_awesome, size: 16),
+            label: const Text('整理'),
           ),
+          const Spacer(),
+          if (showExtras) ...[
+            _barIcon(
+              icon: Icons.tune,
+              tooltip: '模型',
+              onPressed: () => _pickModel(context),
+            ),
+            _barIcon(
+              icon: Icons.bookmarks_outlined,
+              tooltip: runtime.experts?.isNotEmpty == true
+                  ? '领域：${runtime.experts!.join('、')}'
+                  : '领域',
+              badge: runtime.experts?.length ?? 0,
+              onPressed: () => showExpertsSheet(
+                context,
+                controller: widget.controller,
+                sessionId: widget.sessionId,
+              ),
+            ),
+            _barIcon(
+              icon: Icons.photo_library_outlined,
+              tooltip: '从相册添加图片',
+              onPressed: _pickImage,
+            ),
+            _barIcon(
+              icon: Icons.compress,
+              tooltip: '压缩',
+              onPressed: _compact,
+            ),
+            // 这是个开关，不是按钮：用图标亮/暗表达状态，比塞进菜单里
+            // 「开 / 关附带当前文档」那种要展开才知道当前值的写法更直接。
+            _barIcon(
+              icon: widget.controller.attachDocument
+                  ? Icons.attach_file
+                  : Icons.attach_file_outlined,
+              tooltip: widget.controller.attachDocument ? '已附带当前文档' : '附带当前文档',
+              active: widget.controller.attachDocument,
+              onPressed: () => widget.controller.setAttachDocument(!widget.controller.attachDocument),
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  /// 工具行上的小图标按钮：统一尺寸与触摸范围，避免每个都写一遍 style。
+  Widget _barIcon({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+    int badge = 0,
+    bool active = false,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget child = Icon(icon, size: 20, color: active ? scheme.primary : null);
+    if (badge > 0) {
+      child = Badge(label: Text('$badge'), child: child);
+    }
+    return IconButton(
+      onPressed: onPressed,
+      icon: child,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      // 图标按钮默认带 48 的触摸区，这一行不想被它撑高。
+      style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
     );
   }
 

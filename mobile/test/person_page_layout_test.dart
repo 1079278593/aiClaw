@@ -238,12 +238,43 @@ void main() {
       find.text('很长的对话名称用来挤压窄屏布局').first,
     );
     expect(titleText.overflow, TextOverflow.ellipsis);
-    // 输入行里「更多 + 发送」两个按钮都在，且输入框仍有可用宽度。
-    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    // 输入行现在只有输入框和发送按钮（「⋯」菜单已被上移合并到「整理」那一行），
+    // 所以输入框应该拿到比原来更宽的可用宽度。
+    expect(find.byIcon(Icons.more_horiz), findsNothing);
     expect(find.byIcon(Icons.send), findsOneWidget);
-    expect(tester.getSize(find.byType(TextField).first).width, greaterThan(120),
-        reason: '窄屏下输入框被两个按钮挤得没有可用宽度');
+    expect(tester.getSize(find.byType(TextField).first).width, greaterThan(150),
+        reason: '窄屏下输入框被按钮挤得没有可用宽度');
     expect(tester.takeException(), isNull, reason: '窄屏顶栏不应溢出');
+  });
+
+  testWidgets('输入框上方一行：整理在最左，其余入口都在同一行且不溢出', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    // 320 是 iPhone SE 那一档，最容易溢出的宽度。
+    await _pump(tester, controller, size: const Size(320, 640));
+    await _openDrawer(tester);
+    await tester.tap(find.text('很长的对话名称用来挤压窄屏布局'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 「整理」在这一行的最左边：它的左边缘应该贴住这一行的起点。
+    final organize = find.text('整理');
+    expect(organize, findsOneWidget);
+    final organizeLeft = tester.getTopLeft(organize).dx;
+
+    // 模型、领域、附图、压缩、附带文档 全在这一行里，不再藏在「⋯」菜单后面。
+    expect(find.byIcon(Icons.tune), findsOneWidget);
+    expect(find.byIcon(Icons.bookmarks_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.compress), findsOneWidget);
+    expect(find.byIcon(Icons.attach_file_outlined), findsOneWidget);
+
+    // 这些图标都在「整理」右侧，说明排版顺序是「整理」开头。
+    expect(tester.getTopLeft(find.byIcon(Icons.tune)).dx, greaterThan(organizeLeft));
+
+    // 不再有「谁的档案」那个重复名字的徽章：名字已经在导航栏标题里。
+    expect(find.byIcon(Icons.badge_outlined), findsNothing);
+
+    expect(tester.takeException(), isNull, reason: '窄屏下这一行不应溢出');
   });
 
   testWidgets('点抽屉里的会话进入对话页，顶栏左移成返回+人名', (tester) async {

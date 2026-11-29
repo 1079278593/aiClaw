@@ -88,7 +88,14 @@ export function summaryAllowsCondense(summary: string | undefined): boolean {
 }
 
 export function profileField(markdown: string, name: string): string {
-  const match = markdown.match(new RegExp(`^- ${escapeRegExp(name)}：\\s*(.*)$`, "m"));
+  // 这里必须是 `[^\n]*` 而不是 `\s*`。
+  //
+  // `\s` 包含换行，而 `$` 在 `m` 模式下能匹配行尾——两者一组合，空字段就会
+  // **跨行吃掉下一行**：`- 昵称：` 后面为空时，`\s*(.*)$` 会越过换行把
+  // `- 简称：` 当成昵称的值。于是 meta.json 里出现 `"- 简称："` 这种幽灵名字，
+  // 保存档案时撞上名字唯一性校验，报出一句莫名其妙的「已经有这个人」。
+  // 用 `[^\n]*` 把匹配锁定在同一行。
+  const match = markdown.match(new RegExp(`^- ${escapeRegExp(name)}：[ \\t]*([^\\n]*)$`, "m"));
   return match?.[1]?.trim() ?? "";
 }
 

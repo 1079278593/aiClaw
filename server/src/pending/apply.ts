@@ -339,7 +339,9 @@ function frontMatterField(raw: string, field: string): string {
   if (!text.startsWith("---\n")) return "";
   const end = text.indexOf("\n---\n", 4);
   if (end === -1) return "";
-  const match = new RegExp(`^${field}:\\s*(.*)$`, "m").exec(text.slice(4, end));
+  // `[^\n]*` 而不是 `\s*`：`\s` 含换行，空字段会跨行把下一行当成自己的值，
+  // 让「字段是否已落地」判错（见 people/profile.ts 里同样的说明）。
+  const match = new RegExp(`^${field}:[ \\t]*([^\\n]*)$`, "m").exec(text.slice(4, end));
   if (!match) return "";
   return match[1].trim().replace(/^"(.*)"$/s, "$1").replace(/^'(.*)'$/s, "$1");
 }
