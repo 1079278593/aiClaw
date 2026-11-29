@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
+import 'widgets/ai_states.dart';
 
 class DocumentReaderPage extends StatelessWidget {
   const DocumentReaderPage({super.key, required this.controller, this.embedded = false});
@@ -18,9 +20,17 @@ class DocumentReaderPage extends StatelessWidget {
       builder: (context, _) {
         final doc = controller.openDocument;
         if (doc == null) {
+          const empty = AiEmptyState(
+            icon: Icons.description_outlined,
+            title: '还没有打开文档',
+            detail: '在列表里选一篇，这里会显示正文。',
+          );
           return embedded
-              ? const Center(child: Text('从左侧打开一篇文档'))
-              : Scaffold(appBar: AppBar(title: const Text('文档')), body: const Center(child: Text('未打开文档')));
+              ? empty
+              : Scaffold(
+                  appBar: AppBar(toolbarHeight: 48, title: const Text('文档')),
+                  body: empty,
+                );
         }
         return _Reader(controller: controller, document: doc, embedded: embedded);
       },
@@ -108,7 +118,7 @@ class _ReaderState extends State<_Reader> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: Text(doc.displayTitle), actions: actions),
+      appBar: AppBar(toolbarHeight: 48, title: Text(doc.displayTitle), actions: actions),
       body: body,
     );
   }
@@ -127,7 +137,7 @@ class _ReaderState extends State<_Reader> {
       maxLines: null,
       expands: true,
       textAlignVertical: TextAlignVertical.top,
-      decoration: const InputDecoration(contentPadding: EdgeInsets.all(20), border: InputBorder.none),
+      decoration: aiBorderlessInput(contentPadding: const EdgeInsets.all(20)),
     );
   }
 

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/context_sources.dart';
+import 'ai_theme.dart';
+import 'widgets/ai_states.dart';
 
 /// 打开「上下文来源」。
 ///
@@ -199,6 +201,7 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
       },
       child: Scaffold(
         appBar: AppBar(
+          toolbarHeight: 48,
           title: Text(
             overview == null
                 ? '上下文来源'
@@ -210,6 +213,7 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh),
             ),
+            const SizedBox(width: 4),
           ],
         ),
         body: Column(
@@ -224,14 +228,13 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
               child: _loading && overview == null
                   ? const SizedBox.shrink()
                   : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Text(_error.toString(), textAlign: TextAlign.center),
-                          ),
+                      ? AiErrorState(
+                          message: _error.toString(),
+                          onRetry: _load,
                         )
                       : ListView(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 96),
+                          padding: const EdgeInsets.fromLTRB(
+                              AiSpace.s2, 0, AiSpace.s2, 96),
                           children: [
                             for (final source in overview?.sources ?? const <ContextSource>[])
                               _SourceCard(
@@ -259,8 +262,9 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
     final percent = overview.totalMax > 0
         ? (overview.totalTokens / overview.totalMax).clamp(0.0, 1.0)
         : 0.0;
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -270,8 +274,9 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
             children: [
               Text(
                 _formatTokens(overview.totalTokens),
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
               ),
               const SizedBox(width: 6),
@@ -281,14 +286,16 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
                   'token / 每轮固定成本',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: scheme.outline),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AiTokens.of(context).muted,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
           ClipRRect(
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(AiRadius.small),
             child: LinearProgressIndicator(
               value: percent,
               minHeight: 6,
@@ -300,7 +307,10 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
             '上限合计 ${_formatTokens(overview.totalMax)} token'
             '（各块独立上限之和，不等于模型窗口）。'
             '${enabled.isEmpty ? "根索引与蒸馏地图当前关闭，未计入成本。" : "已开启：${enabled.join("、")}。"}',
-            style: TextStyle(fontSize: 12, color: scheme.outline, height: 1.4),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: AiTokens.of(context).muted,
+              height: 1.45,
+            ),
           ),
         ],
       ),
@@ -308,28 +318,31 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
   }
 
   Widget _statusBar(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: AiSpace.s1),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AiRadius.small),
       ),
       child: Text(
         _status!,
-        style: TextStyle(fontSize: 12, height: 1.5, color: scheme.onSurfaceVariant),
+        style: theme.textTheme.bodySmall?.copyWith(
+          height: 1.5,
+          color: scheme.onSurfaceVariant,
+        ),
       ),
     );
   }
 
   Widget _bottomBar() {
-    final scheme = Theme.of(context).colorScheme;
     final dirty = _drafts.isNotEmpty;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s1),
         child: Row(
           children: [
             if (dirty)
@@ -339,7 +352,9 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
                   '${_drafts.length} 块未保存',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: scheme.outline),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: AiTokens.of(context).muted,
+                      ),
                 ),
               ),
             const Spacer(),
@@ -375,7 +390,8 @@ class _SourceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final changed = draft != null;
     final percent = source.max != null && source.max! > 0
         ? (source.tokens / source.max!).clamp(0.0, 1.0)
@@ -384,7 +400,7 @@ class _SourceCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, AiSpace.s1),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -393,7 +409,10 @@ class _SourceCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     source.label,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
                   ),
                 ),
                 if (changed)
@@ -403,7 +422,12 @@ class _SourceCard extends StatelessWidget {
             if (source.file.isNotEmpty)
               Text(
                 source.file,
-                style: TextStyle(fontSize: 11, color: scheme.outline, fontFamily: 'monospace'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: AiTokens.of(context).muted,
+                  fontFamily: 'monospace',
+                ),
               ),
             const SizedBox(height: 6),
             Wrap(
@@ -425,7 +449,7 @@ class _SourceCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             ClipRRect(
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(AiRadius.small),
               child: LinearProgressIndicator(
                 value: percent,
                 minHeight: 4,
@@ -441,10 +465,19 @@ class _SourceCard extends StatelessWidget {
                 '${_formatTokens(source.bytes)} 字节',
                 if (source.entries != null) '${source.entries} 条',
               ].join(' · '),
-              style: TextStyle(fontSize: 11, color: scheme.outline),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AiTokens.of(context).muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
             const SizedBox(height: 6),
-            Text(source.role, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.45)),
+            Text(
+              source.role,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
             const SizedBox(height: 8),
             if (source.editable)
               _Editor(
@@ -461,7 +494,10 @@ class _SourceCard extends StatelessWidget {
                 children: [
                   Text(
                     source.readonlyReason ?? '此处不可编辑',
-                    style: TextStyle(fontSize: 12, color: scheme.outline, height: 1.4),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AiTokens.of(context).muted,
+                      height: 1.45,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   _Preview(text: source.content),
@@ -509,7 +545,8 @@ class _EditorState extends State<_Editor> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -518,7 +555,10 @@ class _EditorState extends State<_Editor> {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
               widget.hint!,
-              style: TextStyle(fontSize: 11, color: scheme.error, height: 1.4),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.error,
+                height: 1.45,
+              ),
             ),
           ),
         TextField(
@@ -527,12 +567,18 @@ class _EditorState extends State<_Editor> {
           minLines: _expanded ? 18 : 7,
           maxLines: _expanded ? null : 7,
           keyboardType: TextInputType.multiline,
-          style: const TextStyle(fontSize: 12, height: 1.5, fontFamily: 'monospace'),
+          // 这几块正文是 Markdown / 记忆条目，等宽字体更容易对齐列表项。
+          style: theme.textTheme.bodySmall?.copyWith(
+            height: 1.5,
+            fontFamily: 'monospace',
+          ),
           decoration: InputDecoration(
             isDense: true,
             filled: true,
             fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AiRadius.small),
+            ),
           ),
         ),
         Align(
@@ -555,19 +601,23 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final shown = text.length > 1200 ? '${text.substring(0, 1200)}\n…' : text;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(AiSpace.s1),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AiRadius.small),
         border: Border.all(color: scheme.outlineVariant),
       ),
       child: Text(
         shown.isEmpty ? '（空）' : shown,
-        style: const TextStyle(fontSize: 12, height: 1.5, fontFamily: 'monospace'),
+        style: theme.textTheme.bodySmall?.copyWith(
+          height: 1.5,
+          fontFamily: 'monospace',
+        ),
       ),
     );
   }
@@ -584,8 +634,17 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
-      child: Text(text, style: TextStyle(fontSize: 10, color: on)),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(AiRadius.small),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              height: 1.3,
+              color: on,
+            ),
+      ),
     );
   }
 }

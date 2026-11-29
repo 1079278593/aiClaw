@@ -10,7 +10,9 @@ import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/chat_models.dart';
 import '../src/session_machine.dart';
+import 'ai_theme.dart';
 import 'experts_sheet.dart';
+import 'widgets/ai_states.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({
@@ -158,6 +160,7 @@ class _ChatPageState extends State<ChatPage> {
         return Scaffold(
           appBar: widget.showAppBar
               ? AppBar(
+                  toolbarHeight: 48,
                   automaticallyImplyLeading: !widget.embedded,
                   leading: widget.leading,
                   title: Text(widget.title ?? (runtime.title?.isNotEmpty == true ? runtime.title! : '对话')),
@@ -166,7 +169,10 @@ class _ChatPageState extends State<ChatPage> {
               : null,
           body: Column(
             children: [
-              if (!widget.controller.socketConnected) const LinearProgressIndicator(),
+              // 断线时给一条顶部细线就够：整条 indeterminate 进度条横在页面顶上
+              // 会被读成「正在加载」，而它其实是一个可以持续很久的状态。
+              if (!widget.controller.socketConnected)
+                const LinearProgressIndicator(minHeight: 2),
               if (machine.connectionError != null)
                 _Banner(text: machine.connectionError!, onClose: widget.controller.dismissConnectionError),
               if (runtime.errorMessage != null)
@@ -206,23 +212,30 @@ class _ChatPageState extends State<ChatPage> {
                     _pressOrigin = null;
                     _pointerMoved = false;
                   },
-                  child: ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.all(12),
-                    itemCount: runtime.messages.length,
-                    itemBuilder: (context, index) => _MessageTile(
-                      controller: widget.controller,
-                      message: runtime.messages[index],
-                      onRestart: () => _truncate(runtime.messages[index]),
-                    ),
-                  ),
+                  child: runtime.messages.isEmpty
+                      ? const AiEmptyState(
+                          icon: Icons.forum_outlined,
+                          title: '开始对话',
+                          detail: '输入问题，@ 选文件，/ 选命令。',
+                        )
+                      : ListView.builder(
+                          controller: _scroll,
+                          padding: const EdgeInsets.fromLTRB(
+                              AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s1),
+                          itemCount: runtime.messages.length,
+                          itemBuilder: (context, index) => _MessageTile(
+                            controller: widget.controller,
+                            message: runtime.messages[index],
+                            onRestart: () => _truncate(runtime.messages[index]),
+                          ),
+                        ),
                 ),
               ),
               if (_files.isNotEmpty || _commands.isNotEmpty)
                 SizedBox(
                   height: 180,
                   child: Material(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
                     child: ListView(
                       children: [
                         for (final file in _files)
@@ -241,7 +254,9 @@ class _ChatPageState extends State<ChatPage> {
                 _PermissionBar(controller: widget.controller),
               SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  // 左右留 12 而不是 16：这一行在 320 宽屏上已经把 5 个 44 宽
+                  // 按钮 + 「整理」排满，再收 4 就会溢出。
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, AiSpace.s1),
                   child: Column(
                     children: [
                       if (widget.controller.attachDocument && widget.controller.selectedPreviewText != null)
@@ -685,42 +700,84 @@ class _MessageTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final mine = message.role == 'user';
     final showProcess = controller.showProcess;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final muted = AiTokens.of(context).muted;
+    // 两种气泡用同一个圆角 14，并把靠说话人那一侧的角收小到 4：
+    // 这是聊天界面里唯一需要「朝向」的地方，靠角而不是靠颜色区分归属。
+    final radius = BorderRadius.only(
+      topLeft: const Radius.circular(AiRadius.card),
+      topRight: const Radius.circular(AiRadius.card),
+      bottomLeft: Radius.circular(mine ? AiRadius.card : 4),
+      bottomRight: Radius.circular(mine ? 4 : AiRadius.card),
+    );
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
         onLongPress: mine && !message.id.startsWith('local-') && message.id.isNotEmpty ? onRestart : null,
         child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
-        decoration: BoxDecoration(
-          color: mine
-              ? Theme.of(context).colorScheme.primaryContainer
-              : Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (showProcess && message.reasoning.isNotEmpty) ...[
-              Text('推理', style: Theme.of(context).textTheme.labelMedium),
-              Text(message.reasoning),
-              const SizedBox(height: 8),
+          margin: const EdgeInsets.only(bottom: AiSpace.s1),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
+          decoration: BoxDecoration(
+            // 自己：浅主色；对方：卡片白。两者和页面底色都拉开一档。
+            color: mine ? scheme.primaryContainer : scheme.surfaceContainerLow,
+            borderRadius: radius,
+            border: mine ? null : Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (showProcess && message.reasoning.isNotEmpty) ...[
+                _ProcessLabel('推理'),
+                const SizedBox(height: 2),
+                Text(
+                  message.reasoning,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: muted,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: AiSpace.s1),
+              ],
+              if (showProcess)
+                for (final tool in message.tools) ...[
+                  _ProcessLabel(tool.name),
+                  const SizedBox(height: 2),
+                  Text(
+                    tool.arguments,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: muted,
+                      fontFamily: 'monospace',
+                      height: 1.4,
+                    ),
+                  ),
+                  if (tool.result != null)
+                    Text(
+                      tool.result!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tool.isError ? scheme.error : muted,
+                        fontFamily: 'monospace',
+                        height: 1.4,
+                      ),
+                    ),
+                  const SizedBox(height: AiSpace.s1),
+                ],
+              for (final image in message.images)
+                _ChatImage(controller: controller, image: image),
+              if (message.text.isNotEmpty)
+                mine
+                    ? Text(
+                        message.text,
+                        style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+                      )
+                    : MarkdownBody(
+                        data: message.text,
+                        selectable: true,
+                        styleSheet: _markdownStyle(theme),
+                      ),
             ],
-            if (showProcess)
-              for (final tool in message.tools) ...[
-              Text(tool.name, style: Theme.of(context).textTheme.labelMedium),
-              Text(tool.arguments),
-              if (tool.result != null)
-                Text(tool.result!, style: TextStyle(color: tool.isError ? Theme.of(context).colorScheme.error : null)),
-              const SizedBox(height: 8),
-            ],
-            for (final image in message.images)
-              _ChatImage(controller: controller, image: image),
-            if (message.text.isNotEmpty)
-              mine ? Text(message.text) : MarkdownBody(data: message.text, selectable: true),
-          ],
-        ),
+          ),
         ),
       ),
     );
@@ -750,7 +807,10 @@ class _ChatImage extends StatelessWidget {
       builder: (context, snapshot) {
         if (snapshot.hasData) return Image.memory(snapshot.data!, height: 180, fit: BoxFit.contain);
         if (snapshot.hasError) return const Text('图片加载失败');
-        return const SizedBox(height: 48, child: Center(child: CircularProgressIndicator()));
+        return const SizedBox(
+          height: 48,
+          child: Center(child: AiLoading(label: '正在读取图片')),
+        );
       },
     );
   }
@@ -775,16 +835,96 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      color: Theme.of(context).colorScheme.errorContainer,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(child: Text(text)),
-          IconButton(onPressed: onClose, icon: const Icon(Icons.close)),
-        ],
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        child: Row(
+          children: [
+            Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onErrorContainer,
+                  height: 1.45,
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: onClose,
+              icon: const Icon(Icons.close, size: 18),
+              color: scheme.onErrorContainer,
+              tooltip: '关闭',
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+
+/// 推理 / 工具名这种「这不是正文」的小标题。
+///
+/// 以前用 `labelMedium` 直接压在正文上，和回答正文同一个视觉层级，
+/// 读的时候分不清哪句是模型想的、哪句是它答的。这里统一做成
+/// 极小号 + 字距 + 次级色，一眼就知道是「过程，不是结果」。
+class _ProcessLabel extends StatelessWidget {
+  const _ProcessLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.labelSmall?.copyWith(
+        color: AiTokens.of(context).muted,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.6,
+      ),
+    );
+  }
+}
+
+/// Markdown 正文样式。
+///
+/// 默认样式表会把段间距压得很小、代码块贴边，长回答读起来是「一坨」。
+/// 这里只调几处最影响阅读的：行高、段间距、代码块底与内边距。
+MarkdownStyleSheet _markdownStyle(ThemeData theme) {
+  final scheme = theme.colorScheme;
+  final body = theme.textTheme.bodyMedium?.copyWith(height: 1.65, color: scheme.onSurface);
+  return MarkdownStyleSheet.fromTheme(theme).copyWith(
+    p: body,
+    pPadding: const EdgeInsets.only(bottom: 6),
+    h1: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+    h2: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    h3: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+    h1Padding: const EdgeInsets.only(top: 8, bottom: 4),
+    h2Padding: const EdgeInsets.only(top: 8, bottom: 4),
+    h3Padding: const EdgeInsets.only(top: 6, bottom: 2),
+    listBullet: body,
+    code: theme.textTheme.bodySmall?.copyWith(
+      fontFamily: 'Menlo',
+      backgroundColor: scheme.surfaceContainerHighest,
+      color: scheme.onSurface,
+    ),
+    codeblockDecoration: BoxDecoration(
+      color: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(AiRadius.small),
+    ),
+    codeblockPadding: const EdgeInsets.all(AiSpace.s1),
+    blockquoteDecoration: BoxDecoration(
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      borderRadius: BorderRadius.circular(AiRadius.small),
+    ),
+    blockquotePadding: const EdgeInsets.all(AiSpace.s1),
+    horizontalRuleDecoration: BoxDecoration(
+      border: Border(top: BorderSide(color: scheme.outlineVariant)),
+    ),
+  );
 }

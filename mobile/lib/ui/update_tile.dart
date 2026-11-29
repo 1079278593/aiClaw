@@ -176,18 +176,26 @@ class _UpdateTileState extends State<UpdateTile> {
     );
     final hasUpdate = decision == UpdateDecision.updateAvailable;
 
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return ListTile(
-      leading: Icon(hasUpdate ? Icons.system_update_alt : Icons.refresh),
+      leading: Icon(
+        hasUpdate ? Icons.system_update_alt : Icons.refresh,
+        size: 20,
+        color: hasUpdate ? scheme.primary : scheme.onSurfaceVariant,
+      ),
       title: Text(hasUpdate ? '有新版本 ${remote?.version ?? ''}'.trim() : '检查更新'),
       subtitle: Text(
-        _error
-            ?? (hasUpdate
+        _error ??
+            (hasUpdate
                 ? '当前 ${_localVersion ?? '?'} (${_localBuild ?? '?'})，点击安装'
                 : remote?.reason ?? '当前 ${_localVersion ?? '?'} (${_localBuild ?? '?'})'),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
       trailing: _loading
-          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-          : null,
+          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(Icons.chevron_right, size: 18, color: scheme.outline),
       onTap: _loading ? null : (hasUpdate ? () => _showUpdateDialog(remote!) : _check),
     );
   }

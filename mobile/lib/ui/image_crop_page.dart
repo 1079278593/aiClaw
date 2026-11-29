@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
+import 'ai_theme.dart';
+
 /// 上传前裁剪 + 限长边 + 重编码，避免原图（几 MB）直接落盘和传输。
 const kClientImageMaxEdge = 2048;
 const kClientImageQuality = 88;
@@ -247,6 +249,9 @@ class _ImageCropPageState extends State<ImageCropPage> {
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
+        // 这一页是黑底画布：顶栏跟着黑底，不用主题的 surface 色。
+        // 其余页面统一 48 高，这里也收齐，避免进出一页时顶栏高度跳动。
+        toolbarHeight: 48,
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: const Text('裁剪图片'),
@@ -265,9 +270,19 @@ class _ImageCropPageState extends State<ImageCropPage> {
         children: [
           Expanded(
             child: _error != null
-                ? Center(child: Text(_error!, style: TextStyle(color: scheme.error)))
+                // 黑底上主题的 error 色（偏深红）几乎看不见，改用容器的浅红字。
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AiSpace.s3),
+                      child: Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.errorContainer),
+                      ),
+                    ),
+                  )
                 : decoded == null
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
                     : LayoutBuilder(
                         builder: (context, constraints) {
                           final available = Size(

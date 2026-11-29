@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/reflection_groups.dart';
+import 'ai_theme.dart';
 import 'reflection_list_rows.dart';
 import 'reflection_page.dart';
 import 'reflections_chat_sheet.dart';
+import 'widgets/ai_states.dart';
 
 class _Node {
   _Node.fromJson(Map<String, Object?> json)
@@ -286,6 +288,7 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 48,
         title: const Text('心得'),
         actions: [
           IconButton(
@@ -293,29 +296,38 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
             tooltip: '新建文件夹',
             icon: const Icon(Icons.create_new_folder_outlined),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Stack(
         children: [
           Positioned.fill(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const AiLoading()
                 : _error != null
-                    ? Center(child: Text(_error!))
+                    ? AiErrorState(message: _error!, onRetry: _load)
                     : RefreshIndicator(
                         onRefresh: _load,
-                        child: ListView(
-                          padding: const EdgeInsets.only(bottom: reflectionsEntryReserve),
-                          children: [
-                            if (_roots.isEmpty) const ListTile(title: Text('还没有文件夹')),
-                            for (final folder in _roots) _folderTile(folder, 0),
-                          ],
-                        ),
+                        child: _roots.isEmpty
+                            ? AiScrollableState(
+                                onRefresh: _load,
+                                child: const AiEmptyState(
+                                  icon: Icons.menu_book_outlined,
+                                  title: '还没有文件夹',
+                                  detail: '点右上角建一个，把心得按主题分开放。',
+                                ),
+                              )
+                            : ListView(
+                                padding: const EdgeInsets.only(bottom: reflectionsEntryReserve),
+                                children: [
+                                  for (final folder in _roots) _folderTile(folder, 0),
+                                ],
+                              ),
                       ),
           ),
           Positioned(
-            left: 16,
-            right: 16,
+            left: AiSpace.s2,
+            right: AiSpace.s2,
             bottom: reflectionsEntryBottomInset,
             child: _chatEntryButton(),
           ),
@@ -695,8 +707,10 @@ class _NotesPageState extends State<_NotesPage> {
       ..sort(
         (a, b) => reflectionGroupRank(a).compareTo(reflectionGroupRank(b)),
       );
+    final empty = _folder.folders.isEmpty && groups.isEmpty;
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 48,
         title: Text(_folder.name),
         actions: [
           IconButton(
@@ -709,60 +723,70 @@ class _NotesPageState extends State<_NotesPage> {
             tooltip: '创建',
             icon: const Icon(Icons.note_add_outlined),
           ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(
         children: [
           Expanded(
-            child: ListView(
-              children: [
-                if (_folder.folders.isNotEmpty)
-                  const ListTile(dense: true, title: Text('文件夹')),
-                for (final folder in _folder.folders)
-                  ReflectionFolderRow(
-                    name: folder.name,
-                    noteCount: folder.totalNotes,
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _NotesPage(
-                            controller: widget.controller,
-                            folder: folder,
-                            reloadTree: widget.reloadTree,
+            child: empty
+                ? AiEmptyState(
+                    icon: Icons.note_alt_outlined,
+                    title: '这个文件夹还是空的',
+                    detail: '在下方输入框写第一条，发送后就会存进来。',
+                    padding: const EdgeInsets.symmetric(horizontal: AiSpace.s4),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.only(bottom: AiSpace.s3),
+                    children: [
+                      if (_folder.folders.isNotEmpty) ...[
+                        const _GroupLabel('文件夹'),
+                        for (final folder in _folder.folders)
+                          ReflectionFolderRow(
+                            name: folder.name,
+                            noteCount: folder.totalNotes,
+                            onTap: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => _NotesPage(
+                                    controller: widget.controller,
+                                    folder: folder,
+                                    reloadTree: widget.reloadTree,
+                                  ),
+                                ),
+                              );
+                              await _reload();
+                            },
+                            onLongPress: () => _childFolderMenu(folder),
                           ),
-                        ),
-                      );
-                      await _reload();
-                    },
-                    onLongPress: () => _childFolderMenu(folder),
+                      ],
+                      for (final label in labels) ...[
+                        _GroupLabel(label),
+                        for (final note in groups[label]!)
+                          ReflectionNoteRow(
+                            title: _noteTitle(note),
+                            preview: _notePreview(note),
+                            onTap: () async {
+                              await Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ReflectionPage(
+                                    controller: widget.controller,
+                                    path: note.path,
+                                    folder: _folderKey(_folder.path),
+                                  ),
+                                ),
+                              );
+                              await _reload();
+                            },
+                            onLongPress: () => _noteMenu(note),
+                          ),
+                      ],
+                    ],
                   ),
-                for (final label in labels) ...[
-                  ListTile(dense: true, title: Text(label)),
-                  for (final note in groups[label]!)
-                    ReflectionNoteRow(
-                      title: _noteTitle(note),
-                      preview: _notePreview(note),
-                      onTap: () async {
-                        await Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ReflectionPage(
-                              controller: widget.controller,
-                              path: note.path,
-                              folder: _folderKey(_folder.path),
-                            ),
-                          ),
-                        );
-                        await _reload();
-                      },
-                      onLongPress: () => _noteMenu(note),
-                    ),
-                ],
-              ],
-            ),
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 4, 8),
+              padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, 6, AiSpace.s1),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -782,12 +806,33 @@ class _NotesPageState extends State<_NotesPage> {
                         ? null
                         : _publish,
                     icon: const Icon(Icons.send),
+                    tooltip: '存为心得',
                   ),
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 日期 / 「文件夹」这种分组标题：小号灰字 + 上下留白，不用 ListTile。
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s1),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: AiTokens.of(context).muted,
+              letterSpacing: 0.4,
+            ),
       ),
     );
   }

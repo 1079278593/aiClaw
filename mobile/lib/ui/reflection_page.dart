@@ -15,7 +15,9 @@ import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/reflection_body.dart';
 import 'chat_page.dart';
+import 'ai_theme.dart';
 import 'image_crop_page.dart';
+import 'widgets/ai_states.dart';
 
 class ReflectionPage extends StatefulWidget {
   const ReflectionPage({
@@ -673,6 +675,12 @@ class _ReflectionPageState extends State<ReflectionPage> {
     return '';
   }
 
+  /// 保存状态文字的颜色：只有失败才升级成错误色，其余都用最浅一档灰。
+  Color _statusColor(BuildContext context) {
+    if (_saveFailed) return Theme.of(context).colorScheme.error;
+    return AiTokens.of(context).muted;
+  }
+
   @override
   Widget build(BuildContext context) {
     final titleStyle = Theme.of(context).textTheme.headlineSmall;
@@ -690,16 +698,19 @@ class _ReflectionPageState extends State<ReflectionPage> {
       },
       child: Scaffold(
         appBar: AppBar(
+          toolbarHeight: 48,
           title: Text(_title.text.trim().isEmpty ? '心得' : _title.text.trim()),
           actions: [
             if (_statusText.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(right: 8),
+                padding: const EdgeInsets.only(right: 4),
                 child: Center(
+                  // 保存状态是「事实」，不该用和正文同级的灰。用最浅一档
+                  // 小字，失败时才升级成错误色（见 _statusColor）。
                   child: Text(
                     _statusText,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.outline,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: _statusColor(context),
                         ),
                   ),
                 ),
@@ -723,19 +734,16 @@ class _ReflectionPageState extends State<ReflectionPage> {
           ],
         ),
         body: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const AiLoading()
             : _error != null
-                ? Center(child: Text(_error!))
+                ? AiErrorState(message: _error!, onRetry: _load)
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                    padding: const EdgeInsets.fromLTRB(AiSpace.s2 + 4, AiSpace.s1, AiSpace.s2 + 4, AiSpace.s4),
                     children: [
                       TextField(
                         controller: _title,
                         style: titleStyle,
-                        decoration: const InputDecoration(
-                          hintText: '标题',
-                          border: InputBorder.none,
-                        ),
+                        decoration: aiBorderlessInput(hintText: '标题'),
                         textInputAction: TextInputAction.next,
                         onSubmitted: (_) => _bodyFocus.requestFocus(),
                         onChanged: (_) => setState(() {}),
@@ -769,10 +777,10 @@ class _ReflectionPageState extends State<ReflectionPage> {
           controller: controller,
           focusNode: textIndex == 1 ? _bodyFocus : null,
           style: bodyStyle,
-          decoration: InputDecoration(
+          decoration: aiBorderlessInput(
             hintText: textIndex == 1 ? '正文' : null,
-            border: InputBorder.none,
-            isCollapsed: textIndex != 1,
+            // 非首段是正文中的续段，不要额外内边距把它们撑开。
+            contentPadding: textIndex == 1 ? null : EdgeInsets.zero,
           ),
           keyboardType: TextInputType.multiline,
           maxLines: null,
@@ -799,12 +807,14 @@ class _ReflectionPageState extends State<ReflectionPage> {
       onLongPress: () => unawaited(_showAudioMenu(item)),
       child: Container(
         width: double.infinity,
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+        margin: const EdgeInsets.symmetric(vertical: AiSpace.s1),
+        padding: const EdgeInsets.fromLTRB(12, 10, 6, AiSpace.s1),
         decoration: BoxDecoration(
-          color: scheme.brightness == Brightness.dark ? const Color(0xFF2C2C2C) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: scheme.onSurface.withValues(alpha: 0.28)),
+          // 音频块是「附件」，用真正的卡片色，不要自己判断明暗主题后写死
+          // 黑白两种底色——那在切主题时必然会有一方错。
+          color: Theme.of(context).cardTheme.color ?? scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(AiRadius.card),
+          border: Border.all(color: scheme.outlineVariant),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -884,6 +894,8 @@ class _ReflectionPageState extends State<ReflectionPage> {
           alignment: Alignment.center,
           children: [
             Icon(icon, size: 28),
+            // 这 9 是刻意留在排版阶梯之外的：它不是文字，是嵌在 28px 图标
+            // 圆心里的刻度（15 / 30），用 labelSmall 的 11 会盖住箭头。
             Text(label, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
           ],
         ),
@@ -925,7 +937,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       child: GestureDetector(
         onLongPress: () => unawaited(_showImageMenu(item)),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AiRadius.card),
           child: Image.memory(
             bytes,
             fit: BoxFit.contain,

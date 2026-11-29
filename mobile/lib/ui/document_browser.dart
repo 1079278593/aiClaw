@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
 import 'document_reader.dart';
+import 'widgets/ai_states.dart';
 
 class DocumentBrowser extends StatefulWidget {
   const DocumentBrowser({super.key, required this.controller, required this.onOpen});
@@ -74,31 +76,56 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(value: 0, label: Text('知识库')),
-              ButtonSegment(value: 1, label: Text('目录')),
-            ],
-            selected: {_segment},
-            onSelectionChanged: (value) {
-              setState(() {
-                _segment = value.first;
-                _path = null;
-              });
-              _load();
-            },
+          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 0, label: Text('知识库')),
+                ButtonSegment(value: 1, label: Text('目录')),
+              ],
+              showSelectedIcon: false,
+              selected: {_segment},
+              onSelectionChanged: (value) {
+                setState(() {
+                  _segment = value.first;
+                  _path = null;
+                });
+                _load();
+              },
+            ),
           ),
         ),
         if (!atRoot)
-          ListTile(
-            leading: const Icon(Icons.arrow_back),
-            title: Text(_path!),
-            onTap: () {
-              final slash = _path!.lastIndexOf('/');
-              setState(() => _path = slash <= 0 ? null : _path!.substring(0, slash));
-              _load();
-            },
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AiSpace.s1, AiSpace.s1, AiSpace.s2, 0),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AiRadius.small),
+              onTap: () {
+                final slash = _path!.lastIndexOf('/');
+                setState(() => _path = slash <= 0 ? null : _path!.substring(0, slash));
+                _load();
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.arrow_back, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _path!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AiTokens.of(context).muted,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         Expanded(child: _body(atRoot)),
       ],
@@ -106,44 +133,114 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
   }
 
   Widget _body(bool atRoot) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    if (_error != null) return Center(child: Text(_error!));
+    if (_loading) return const AiLoading();
+    if (_error != null) {
+      return AiErrorState(message: _error!, onRetry: _load);
+    }
+    final rows = <Widget>[];
     if (_segment == 0 && atRoot) {
-      if (_bases.isEmpty) return const Center(child: Text('还没有知识库'));
-      return ListView(
-        children: [
-          for (final base in _bases)
-            ListTile(
-              leading: const Icon(Icons.menu_book_outlined),
-              title: Text(base.name),
-              subtitle: Text(base.description),
-              onTap: () => _open('knowledge_base/${base.name}', directory: true),
-            ),
-        ],
-      );
+      if (_bases.isEmpty) {
+        return const AiEmptyState(
+          icon: Icons.menu_book_outlined,
+          title: '还没有知识库',
+          detail: '在服务端建一个知识库目录，这里就会出现。',
+        );
+      }
+      for (final base in _bases) {
+        rows.add(_row(
+          icon: Icons.menu_book_outlined,
+          title: base.name,
+          subtitle: base.description,
+          onTap: () => _open('knowledge_base/${base.name}', directory: true),
+        ));
+      }
+    } else if (_segment == 1 && atRoot) {
+      for (final root in _roots) {
+        rows.add(_row(
+          icon: Icons.folder_outlined,
+          title: root,
+          onTap: () => _open(root, directory: true),
+        ));
+      }
+    } else {
+      if (_entries.isEmpty) {
+        return const AiEmptyState(
+          icon: Icons.folder_open_outlined,
+          title: '空目录',
+          detail: '这个目录下还没有文件。',
+        );
+      }
+      for (final entry in _entries) {
+        final directory = entry.kind == 'directory';
+        rows.add(_row(
+          icon: directory ? Icons.folder_outlined : Icons.description_outlined,
+          title: entry.name,
+          onTap: () => _open(entry.path, directory: directory),
+          chevron: directory,
+        ));
+      }
     }
-    if (_segment == 1 && atRoot) {
-      return ListView(
-        children: [
-          for (final root in _roots)
-            ListTile(
-              leading: const Icon(Icons.folder_outlined),
-              title: Text(root),
-              onTap: () => _open(root, directory: true),
-            ),
-        ],
-      );
-    }
-    if (_entries.isEmpty) return const Center(child: Text('空目录'));
-    return ListView(
-      children: [
-        for (final entry in _entries)
-          ListTile(
-            leading: Icon(entry.kind == 'directory' ? Icons.folder_outlined : Icons.description_outlined),
-            title: Text(entry.name),
-            onTap: () => _open(entry.path, directory: entry.kind == 'directory'),
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s3),
+      itemCount: rows.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 2),
+      itemBuilder: (context, index) => rows[index],
+    );
+  }
+
+  /// 一行文件 / 目录。目录带 ›，文件不带——文件点开是阅读器，不是一个层级。
+  Widget _row({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    required VoidCallback onTap,
+    bool chevron = true,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AiRadius.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: AiTokens.of(context).muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (chevron) Icon(Icons.chevron_right, size: 18, color: scheme.outline),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 }
@@ -155,7 +252,7 @@ class DocumentsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('文档')),
+      appBar: AppBar(toolbarHeight: 48, title: const Text('文档')),
       body: DocumentBrowser(
         controller: controller,
         onOpen: (path) async {

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
+import 'widgets/ai_states.dart';
 
 /// 领域勾选面板（plan_experts §4）。
 ///
@@ -139,25 +141,31 @@ class _ExpertsSheetState extends State<_ExpertsSheet> {
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+          left: AiSpace.s2,
+          right: AiSpace.s2,
+          bottom: MediaQuery.of(context).viewInsets.bottom + AiSpace.s2,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('领域', style: theme.textTheme.titleMedium),
+            Text(
+              '领域',
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 4),
             Text(
               '勾上之后这一轮带上该领域的规则和目录，正文仍由 AI 按需打开。最多 2 个。',
-              style: theme.textTheme.bodySmall,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AiTokens.of(context).muted,
+                height: 1.5,
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AiSpace.s1),
             if (_loading)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(child: CircularProgressIndicator()),
+                padding: EdgeInsets.symmetric(vertical: AiSpace.s2),
+                child: AiLoading(),
               )
             else if (_available.isEmpty)
               Padding(

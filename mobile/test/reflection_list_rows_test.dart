@@ -21,7 +21,7 @@ void main() {
     expect(find.byIcon(Icons.folder), findsOneWidget);
     expect(find.byIcon(Icons.chevron_right), findsOneWidget);
     // 没有子文件夹时不显示展开箭头
-    expect(find.byIcon(Icons.arrow_right), findsNothing);
+    expect(find.byIcon(Icons.keyboard_arrow_right), findsNothing);
 
     // 名称在左，数字在右
     final nameX = tester.getCenter(find.text('读书笔记')).dx;
@@ -46,8 +46,8 @@ void main() {
       ),
     );
 
-    expect(find.byIcon(Icons.arrow_right), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.arrow_right));
+    expect(find.byIcon(Icons.keyboard_arrow_right), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.keyboard_arrow_right));
     expect(toggled, 1);
     expect(opened, 0);
 

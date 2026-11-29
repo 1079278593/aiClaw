@@ -1,5 +1,6 @@
 import 'package:aiclaw_mobile/src/app_controller.dart';
 import 'package:aiclaw_mobile/ui/ai_theme.dart';
+import 'package:aiclaw_mobile/ui/document_browser.dart';
 import 'package:aiclaw_mobile/ui/shell_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,14 +41,30 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(MaterialApp(home: ShellPage(controller: AppController())));
     await tester.pump();
-    expect(find.text('从左侧打开一篇文档'), findsOneWidget);
+    // 宽屏空文档位现在用统一的空状态，文案从「从左侧打开一篇文档」改为
+    // 「还没有打开文档」。这里断言空状态的三行结构真的出现了。
+    expect(find.text('还没有打开文档'), findsOneWidget);
+    expect(find.byIcon(Icons.description_outlined), findsOneWidget);
     expect(find.text('新建对话'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     final handles = find.byWidgetPredicate(
       (widget) => widget is MouseRegion && widget.cursor == SystemMouseCursors.resizeColumn,
     );
     expect(handles, findsNWidgets(2));
+
+    // 拖动改宽度。
+    final before = tester.getSize(find.byType(DocumentBrowser)).width;
     await tester.drag(handles.first, const Offset(48, 0));
     await tester.pump();
+    expect(tester.getSize(find.byType(DocumentBrowser)).width, greaterThan(before));
+
+    // 双击回到默认宽度。分隔条上挂了 DoubleTapGestureRecognizer，它有一个
+    // 300ms 的判定窗口，必须等它走完，否则测试结束时会报「Timer 未清理」。
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(handles.first);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(handles.first);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getSize(find.byType(DocumentBrowser)).width, closeTo(280, 0.5));
   });
 }

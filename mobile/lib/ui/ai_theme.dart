@@ -60,9 +60,19 @@ class AiTokens extends ThemeExtension<AiTokens> {
   /// 警告的浅底。
   final Color warningSoft;
 
+  /// 正文的阅读行高。
+  ///
+  /// design/01 二·2 要求中文正文行高 1.5～1.7。M3 默认的 `bodyMedium` 是 1.43，
+  /// 长回答（模型输出动辄十几段）读起来会「挤成一块」。凡是展示大段正文的地方
+  /// 都用这个值，不要在各自页面里再写一个 1.4 / 1.6。
+  static const double bodyHeight = 1.65;
+
+  /// 说明文字的阅读行高。比正文略松，因为字号更小。
+  static const double captionHeight = 1.5;
+
   /// 主题里没有挂扩展时的兜底。测试常用裸 `MaterialApp`，不该因此崩。
   static const fallback = AiTokens(
-    muted: Color(0xFF85877F),
+    muted: Color(0xFF6E6F68),
     success: Color(0xFF4C9B72),
     successSoft: Color(0xFFDDF1E5),
     warning: Color(0xFFB8860B),
@@ -148,7 +158,9 @@ ThemeData aiTheme(AppController controller) {
         brightness: Brightness.dark,
         primary: Color(0xFFE6E6E6),
         onPrimary: Color(0xFF202020),
-        primaryContainer: Color(0xFF333333),
+        // 选中态要明显盖过卡片底色（#242424，对比 1.35），
+        // 否则 segment 选中/未选中看起来一样。
+        primaryContainer: Color(0xFF3A3A3A),
         onPrimaryContainer: Color(0xFFF2F2F2),
         secondary: Color(0xFFA7C39C),
         onSecondary: Color(0xFF202020),
@@ -160,18 +172,26 @@ ThemeData aiTheme(AppController controller) {
         onError: Color(0xFF202020),
         errorContainer: Color(0xFF432D2D),
         onErrorContainer: Color(0xFFF3C9C9),
-        surface: Color(0xFF202020),
+        // 灰阶是照对比度排的，不是随手挑的灰。
+        //
+        // 原来五档挤在 #202020~#323232（相邻两档亮度差最小只有 0.0023），
+        // 卡片、气泡、输入框背景和页面底色几乎一个色，整个界面糊成一块。
+        // 现在相邻两档的对比稳定在 1.05~1.14 之间：近看能分出层次，
+        // 又不会亮到抢正文。
+        surface: Color(0xFF1B1B1B),
         onSurface: Color(0xFFF2F2F2),
         onSurfaceVariant: Color(0xFFB8B8B8),
-        surfaceDim: Color(0xFF181818),
-        surfaceBright: Color(0xFF383838),
-        surfaceContainerLowest: Color(0xFF1A1A1A),
-        surfaceContainerLow: Color(0xFF2C2C2C),
-        surfaceContainer: Color(0xFF282828),
-        surfaceContainerHigh: Color(0xFF303030),
-        surfaceContainerHighest: Color(0xFF323232),
-        outline: Color(0xFF626262),
-        outlineVariant: Color(0xFF4A4A4A),
+        surfaceDim: Color(0xFF151515),
+        surfaceBright: Color(0xFF414141),
+        surfaceContainerLowest: Color(0xFF161616),
+        surfaceContainerLow: Color(0xFF242424),
+        surfaceContainer: Color(0xFF2B2B2B),
+        surfaceContainerHigh: Color(0xFF343434),
+        surfaceContainerHighest: Color(0xFF3B3B3B),
+        // 分割线在暗色里最容易「看不见」。outline 抬到 3.7:1，
+        // 用来分栏、做选中框；outlineVariant 仍然很轻，只当装饰线。
+        outline: Color(0xFF757575),
+        outlineVariant: Color(0xFF4B4B4B),
         inverseSurface: Color(0xFFF2F2F2),
         onInverseSurface: Color(0xFF202020),
         inversePrimary: Color(0xFF4A4A4A),
@@ -213,21 +233,27 @@ ThemeData aiTheme(AppController controller) {
   };
   final tokens = switch (controller.themeId) {
     'daylight' => const AiTokens(
-        muted: Color(0xFF9CA3AF),
+        // 辅助文字按「压在最亮容器上也不低于 4.5:1」定值。
+        // 原来 daylight 用 #9CA3AF，压在 #FFFFFF 上只有 2.54:1，
+        // 时间戳、说明行这类小字基本看不清。
+        muted: Color(0xFF6B7280),
         success: Color(0xFF4F9A69),
         successSoft: Color(0xFFEDF8F0),
         warning: Color(0xFFC27C12),
         warningSoft: Color(0xFFFFF3D6),
       ),
     'monochrome' => const AiTokens(
-        muted: Color(0xFF7D7D7D),
+        // 同上：原来 #7D7D7D 压在卡片 #2C2C2C 上只有 3.39:1。
+        // 灰阶重排后最亮容器到 #3B3B3B，这里取 #A6A6A6 保证 4.60:1。
+        muted: Color(0xFFA6A6A6),
         success: Color(0xFFA7C39C),
         successSoft: Color(0xFF2D382B),
         warning: Color(0xFFC7A652),
         warningSoft: Color(0xFF453B24),
       ),
     _ => const AiTokens(
-        muted: Color(0xFF85877F),
+        // 卡其底色偏亮偏暖，原来的 #85877F 在 #FFFBF2 上只有 2.97:1。
+        muted: Color(0xFF6E6F68),
         success: Color(0xFF4C9B72),
         successSoft: Color(0xFFDDF1E5),
         warning: Color(0xFFB8860B),
@@ -235,12 +261,86 @@ ThemeData aiTheme(AppController controller) {
       ),
   };
   final family = controller.serif ? 'Georgia' : null;
+  final mutedColor = tokens.muted;
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
     fontFamily: family,
     scaffoldBackgroundColor: scheme.surface,
     extensions: [tokens],
+    // 排版阶梯。M3 默认 bodyMedium 只有 14，中文在手机上偏小；design/01
+    // 要求正文 15～16。这里统一抬高一级，页面里就不用再逐个 `fontSize: 15`。
+    textTheme: TextTheme(
+      displaySmall: TextStyle(fontFamily: family, fontWeight: FontWeight.w700),
+      headlineSmall: TextStyle(
+        fontFamily: family,
+        fontSize: 22,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+      titleLarge: TextStyle(
+        fontFamily: family,
+        fontSize: 18,
+        height: 1.35,
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+      titleMedium: TextStyle(
+        fontFamily: family,
+        fontSize: 16,
+        height: 1.4,
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+      titleSmall: TextStyle(
+        fontFamily: family,
+        fontSize: 14,
+        height: 1.4,
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: family,
+        fontSize: 16,
+        height: 1.55,
+        color: scheme.onSurface,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: family,
+        fontSize: 15,
+        height: 1.55,
+        color: scheme.onSurface,
+      ),
+      bodySmall: TextStyle(
+        fontFamily: family,
+        fontSize: 13,
+        height: 1.5,
+        color: scheme.onSurfaceVariant,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: family,
+        fontSize: 14,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+        color: scheme.onSurface,
+      ),
+      labelMedium: TextStyle(
+        fontFamily: family,
+        fontSize: 12,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+        color: mutedColor,
+      ),
+      labelSmall: TextStyle(
+        fontFamily: family,
+        fontSize: 11,
+        height: 1.4,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0.2,
+        color: mutedColor,
+      ),
+    ),
     // AppBar 不再自带一块与页面不同的底色：层级交给内容和留白，
     // 滚动时也不要突然浮起一层 tint。
     appBarTheme: AppBarTheme(
@@ -248,12 +348,175 @@ ThemeData aiTheme(AppController controller) {
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       elevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        fontFamily: family,
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+        color: scheme.onSurface,
+      ),
     ),
     // 分割线统一用最浅的那一档（`--border`），不要用 outline 那种「看起来像正文」的灰。
     dividerTheme: DividerThemeData(
       color: scheme.outlineVariant,
       thickness: 1,
       space: 1,
+    ),
+    // 卡片：白底、圆角 14、默认不加阴影（design/03 卡片一节）。
+    // 以前各页面用的是默认 Card（带 elevation 和 12 圆角），和页面底色差
+    // 几乎看不出来，层级全靠阴影。
+    cardTheme: CardThemeData(
+      color: scheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AiRadius.card),
+      ),
+    ),
+    // 列表行：默认 16 的左右内边距在窄屏上等于白丢 32，收成 16/16 但压紧
+    // 垂直节奏；行与行之间靠留白分组，不画线。
+    listTileTheme: ListTileThemeData(
+      iconColor: scheme.onSurfaceVariant,
+      textColor: scheme.onSurface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: AiSpace.s2),
+      minVerticalPadding: 10,
+      titleTextStyle: TextStyle(
+        fontFamily: family,
+        fontSize: 15,
+        height: 1.35,
+        color: scheme.onSurface,
+      ),
+      subtitleTextStyle: TextStyle(
+        fontFamily: family,
+        fontSize: 12,
+        height: 1.4,
+        color: AiTokens.fallback.muted,
+      ),
+      selectedTileColor: scheme.primaryContainer,
+      selectedColor: scheme.onPrimaryContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AiRadius.button),
+      ),
+    ),
+    // 输入框统一描边风格：默认灰边、聚焦主色边（design/03 输入框一节）。
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AiRadius.small),
+        borderSide: BorderSide(color: scheme.outline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AiRadius.small),
+        borderSide: BorderSide(color: scheme.outline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AiRadius.small),
+        borderSide: BorderSide(color: scheme.primary, width: 1.6),
+      ),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    ),
+    // 弹窗：圆角 20，和卡片区分开（design/01 四·1）。
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AiRadius.sheet),
+      ),
+    ),
+    // 底部弹层同理。
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: scheme.surfaceContainerLow,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AiRadius.sheet)),
+      ),
+    ),
+    // 一屏只有主按钮用主色，其余都退后。
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.s2),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AiRadius.button),
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.s2),
+        side: BorderSide(color: scheme.outline),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AiRadius.button),
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AiRadius.small),
+        ),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: TextStyle(
+        fontFamily: family,
+        fontSize: 13,
+        color: scheme.onInverseSurface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AiRadius.button),
+      ),
+    ),
+    // 分段按钮：默认给它太厚的高度，统一压紧一档。
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AiRadius.small),
+        ),
+      ),
+    ),
+    // 底栏：不浮起、不加 tint，选中项用 secondaryContainer 而不是整块主色。
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: scheme.surfaceContainerLowest,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: scheme.secondaryContainer,
+      elevation: 0,
+      height: 64,
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontFamily: family,
+          fontSize: 11,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: selected ? scheme.onSurface : AiTokens.fallback.muted,
+        );
+      }),
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(
+          size: 22,
+          color: selected ? scheme.onSecondaryContainer : AiTokens.fallback.muted,
+        );
+      }),
+    ),
+    chipTheme: ChipThemeData(
+      side: BorderSide(color: scheme.outlineVariant),
+      backgroundColor: scheme.surfaceContainerLow,
+      selectedColor: scheme.primaryContainer,
+      labelStyle: TextStyle(
+        fontFamily: family,
+        fontSize: 13,
+        color: scheme.onSurface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AiRadius.small),
+      ),
     ),
   );
 }
@@ -270,3 +533,25 @@ Widget applyFontSize(BuildContext context, AppController controller, Widget? chi
 bool isTablet(BuildContext context) => MediaQuery.sizeOf(context).shortestSide >= 600;
 
 bool isWideTablet(BuildContext context) => isTablet(context) && MediaQuery.sizeOf(context).width >= 1000;
+
+/// 无边框输入框的 decoration。
+///
+/// 主题里把 `enabledBorder` / `focusedBorder` 全设成了描边（普通表单项要这样），
+/// 而「整页就是一张纸」的编辑区（档案正文、心得正文、文档编辑）不该有框。
+/// **只写 `border: InputBorder.none` 已经不管用了**：主题的
+/// `enabledBorder` / `focusedBorder` 优先级更高，会把它盖掉，于是编辑区
+/// 凭空多出一个框。三处都要显式置空。
+InputDecoration aiBorderlessInput({
+  String? hintText,
+  EdgeInsetsGeometry? contentPadding = EdgeInsets.zero,
+}) {
+  return InputDecoration(
+    hintText: hintText,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+    disabledBorder: InputBorder.none,
+    isDense: true,
+    contentPadding: contentPadding,
+  );
+}

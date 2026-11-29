@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import '../src/reflection_groups.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_states.dart';
 
 /// 四块的图标与名称，只此一份。
 ///
@@ -278,7 +280,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
       style: SegmentedButton.styleFrom(
         visualDensity: VisualDensity.compact,
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        textStyle: const TextStyle(fontSize: 12),
+        textStyle: Theme.of(context).textTheme.labelSmall,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onSelectionChanged: (selection) {
@@ -320,30 +322,26 @@ class _PersonDrawerState extends State<PersonDrawer> {
             ],
           ),
         ),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s2, AiSpace.s1),
-            child: Text(
-              _error!,
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-            ),
-          ),
         Expanded(
           child: Builder(
             builder: (context) {
+              // 抽屉只有 75% 宽，整块空态略小一号图标，避免在窄抽屉里显得笨重。
               if (_loading) {
-                return const Center(child: CircularProgressIndicator());
+                return const AiLoading();
+              }
+              if (_error != null) {
+                return AiErrorState(
+                  title: '没能读到对话',
+                  message: _error!,
+                  onRetry: _load,
+                );
               }
               if (_sessions.isEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s2),
-                  child: Text(
-                    '还没有对话。上面的「新建对话」会开一条新的。',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AiTokens.of(context).muted,
-                      height: 1.5,
-                    ),
-                  ),
+                return const AiEmptyState(
+                  icon: Icons.forum_outlined,
+                  title: '还没有对话',
+                  detail: '点上面的「新建对话」开一条。',
+                  padding: EdgeInsets.symmetric(horizontal: AiSpace.s2),
                 );
               }
               return ListView(
@@ -380,14 +378,18 @@ class _PersonDrawerState extends State<PersonDrawer> {
         title.isEmpty ? '未命名' : title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        // 字号交给 listTileTheme 里的 15，这里只表达「是否当前」。
         style: TextStyle(
-          fontSize: 14,
           fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
         ),
       ),
       subtitle: Text(
+        // 和会话列表 / 心得列表用同一个时间格式，不在这里另写一套「今天 HH:mm」。
         _clockLabel(session.updatedAt),
-        style: TextStyle(fontSize: 12, color: AiTokens.of(context).muted),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: AiTokens.of(context).muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
       ),
       onTap: () => widget.onSelectChat(session.id),
       trailing: PopupMenuButton<String>(
@@ -452,14 +454,8 @@ class AutoOrganizeTile extends StatelessWidget {
   }
 }
 
-String _clockLabel(String raw) {
-  final at = DateTime.tryParse(raw)?.toLocal();
-  if (at == null) return '';
-  final now = DateTime.now();
-  String two(int value) => value.toString().padLeft(2, '0');
-  if (at.year == now.year && at.month == now.month && at.day == now.day) {
-    return '今天 ${two(at.hour)}:${two(at.minute)}';
-  }
-  if (at.year == now.year) return '${two(at.month)}-${two(at.day)}';
-  return '${at.year}-${two(at.month)}-${two(at.day)}';
-}
+/// 会话行的时间。
+///
+/// 以前抽屉里写「今天 14:24」，会话列表里写「14:24」——同一批会话在两个地方
+/// 显示两种格式，看起来像不是同一份数据。统一走 [reflectionRowTimeLabel]。
+String _clockLabel(String raw) => reflectionRowTimeLabel(raw, DateTime.now());

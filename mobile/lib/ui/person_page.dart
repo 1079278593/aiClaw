@@ -10,6 +10,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_states.dart';
 import 'chat_page.dart';
 import 'person_drawer.dart';
 
@@ -759,6 +760,7 @@ class _PersonPageState extends State<PersonPage>
   /// 原文 / 摘要 / 档案三页的顶栏：左边人物名（点一下改名），右边当前页按钮。
   AppBar _paneAppBar() {
     return AppBar(
+      toolbarHeight: 48,
       title: GestureDetector(onTap: _rename, child: Text(_name)),
       actions: [_paneButton(), const SizedBox(width: 4)],
     );
@@ -774,6 +776,7 @@ class _PersonPageState extends State<PersonPage>
   /// 一条已经在抽屉里列着的标题。现在那一行没了，内容区多出一屏对话。
   AppBar _consultAppBar() {
     return AppBar(
+      toolbarHeight: 48,
       // 不用默认返回箭头：这里要的是「返回 + 人物名」，一个整体。
       automaticallyImplyLeading: false,
       leadingWidth: 0,
@@ -851,7 +854,9 @@ class _PersonPageState extends State<PersonPage>
 
   @override
   Widget build(BuildContext context) {
-    final content = _error != null ? Center(child: Text(_error!)) : _body();
+    final content = _error != null
+        ? AiErrorState(message: _error!, onRetry: _load)
+        : _body();
     // 抽屉同时是导航和会话列表：原文 / 摘要 / 档案 / 新建对话 四行，
     // 分割线下面是这个人的对话。手机上从右边缘往左滑即可拉出。
     final drawer = PersonDrawer(
@@ -1373,10 +1378,7 @@ class _PersonPageState extends State<PersonPage>
               // 保留换行键：档案是分段的 markdown，回车要能换行。
               // 收键盘有三个出口：点输入框外的空白、下面那行的「收起键盘」、保存后自动收。
               onTapOutside: (_) => _profileFocus.unfocus(),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
+              decoration: aiBorderlessInput(
                 hintText: '这个人的称呼、关系、在意的事。也可以由整理自动补。',
               ),
             ),

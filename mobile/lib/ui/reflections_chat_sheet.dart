@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
 import 'chat_page.dart';
 import 'context_sources_page.dart';
+import 'widgets/ai_states.dart';
 
 /// 心得首页底部的「对话 / 待应用」入口。
 const reflectionsEntryBottomInset = 12.0;
@@ -328,15 +330,22 @@ class _PendingListState extends State<_PendingList> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, 6, 0),
           child: Row(
             children: [
-              const Expanded(
-                child: Text('待应用的改动', style: TextStyle(fontWeight: FontWeight.w600)),
+              Expanded(
+                child: Text(
+                  '待应用的改动',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
               ),
               TextButton(
                 // 批量应用不可撤销，这里显式二次确认；桌面端直接执行，移动端更易误触。
@@ -346,7 +355,7 @@ class _PendingListState extends State<_PendingList> {
               IconButton(
                 tooltip: '关闭',
                 onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close, size: 20),
               ),
             ],
           ),
@@ -354,11 +363,15 @@ class _PendingListState extends State<_PendingList> {
         Divider(height: 1, color: scheme.outlineVariant),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const AiLoading()
               : _error != null
-                  ? Center(child: Text(_error!))
+                  ? AiErrorState(message: _error!, onRetry: _load)
                   : _items.isEmpty
-                      ? const Center(child: Text('没有待应用的改动'))
+                      ? const AiEmptyState(
+                          icon: Icons.task_alt,
+                          title: '没有待应用的改动',
+                          detail: '心得对话里提出的改动，会先攒在这里等你确认。',
+                        )
                       : ListView(
                           children: [
                             for (final item in _items) ...[
@@ -367,6 +380,7 @@ class _PendingListState extends State<_PendingList> {
                                   item.changeType == 'create'
                                       ? Icons.note_add_outlined
                                       : Icons.edit_note_outlined,
+                                  size: 20,
                                 ),
                                 title: Text(
                                   item.summary.isEmpty ? item.target : item.summary,
@@ -384,8 +398,8 @@ class _PendingListState extends State<_PendingList> {
                               if (_openId == item.id)
                                 _detail == null
                                     ? const Padding(
-                                        padding: EdgeInsets.all(16),
-                                        child: Center(child: CircularProgressIndicator()),
+                                        padding: EdgeInsets.all(AiSpace.s2),
+                                        child: AiLoading(),
                                       )
                                     : _detailView(item),
                               Divider(height: 1, color: scheme.outlineVariant),
@@ -402,14 +416,14 @@ class _PendingListState extends State<_PendingList> {
     final base = '${_detail?['base'] ?? ''}';
     final proposed = '${_detail?['proposed'] ?? ''}';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, 4, AiSpace.s2, AiSpace.s2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _diffBlock('现在', base.isEmpty ? '（新建文件）' : base, scheme),
-          const SizedBox(height: 8),
+          const SizedBox(height: AiSpace.s1),
           _diffBlock('应用后', proposed, scheme),
-          const SizedBox(height: 10),
+          const SizedBox(height: AiSpace.s2),
           Row(
             children: [
               Expanded(
@@ -418,7 +432,7 @@ class _PendingListState extends State<_PendingList> {
                   child: const Text('应用'),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AiSpace.s1),
               Expanded(
                 child: OutlinedButton(
                   onPressed: _busy ? null : () => _dismiss(item),
@@ -433,21 +447,34 @@ class _PendingListState extends State<_PendingList> {
   }
 
   Widget _diffBlock(String label, String text, ColorScheme scheme) {
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(label, style: TextStyle(fontSize: 12, color: scheme.outline)),
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: AiTokens.of(context).muted,
+          ),
+        ),
         const SizedBox(height: 4),
         Container(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(AiSpace.s1),
           constraints: const BoxConstraints(maxHeight: 180),
           decoration: BoxDecoration(
             color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AiRadius.small),
             border: Border.all(color: scheme.outlineVariant),
           ),
           child: SingleChildScrollView(
-            child: Text(text, style: const TextStyle(fontSize: 12, height: 1.5)),
+            child: Text(
+              text,
+              // 差异块是代码/原文，等宽字体比正文更容易比对。
+              style: theme.textTheme.bodySmall?.copyWith(
+                height: 1.5,
+                fontFamily: 'Menlo',
+              ),
+            ),
           ),
         ),
       ],

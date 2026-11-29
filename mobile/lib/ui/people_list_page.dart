@@ -5,6 +5,7 @@ import '../src/app_controller.dart';
 import '../src/reflection_groups.dart';
 import 'ai_theme.dart';
 import 'person_page.dart';
+import 'widgets/ai_states.dart';
 
 /// 人物首页（手机端整页 / 平板左栏的一个人物列表）。
 ///
@@ -198,28 +199,20 @@ class _PeopleListPageState extends State<PeopleListPage> {
       return const _SkeletonList();
     }
     if (_error != null) {
-      return _MessageState(
-        icon: Icons.cloud_off_outlined,
+      // 能重试就明说重试，不要把状态码原文丢给用户（design/04 错误一节）。
+      return AiErrorState(
         title: '没能读到人物',
-        // 能重试就明说重试，不要把状态码原文丢给用户（design/04 错误一节）。
-        detail: '$_error\n下拉可以重试',
+        message: '$_error\n下拉可以重试',
         onRetry: _load,
       );
     }
     if (_people.isEmpty) {
-      return RefreshIndicator(
+      return AiScrollableState(
         onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            const SizedBox(height: 88),
-            _MessageState(
-              icon: Icons.people_outline,
-              title: '还没有人',
-              detail: '在右上角新建一个人，把你们之间说过的话记下来。',
-              onRetry: null,
-            ),
-          ],
+        child: const AiEmptyState(
+          icon: Icons.people_outline,
+          title: '还没有人',
+          detail: '在右上角新建一个人，把你们之间说过的话记下来。',
         ),
       );
     }
@@ -284,8 +277,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
             const SizedBox(width: 4),
             Text(
               byName ? '按称呼' : '最近',
-              style: TextStyle(
-                fontSize: 13,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -419,80 +411,16 @@ class _Avatar extends StatelessWidget {
       ),
       child: Text(
         initial,
-        style: TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          color: scheme.onPrimaryContainer,
-        ),
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: scheme.onPrimaryContainer,
+            ),
       ),
     );
   }
 }
 
 /// 空状态 / 错误状态共用的一块：图标 + 标题 + 一句下一步（design/04 空状态三行）。
-class _MessageState extends StatelessWidget {
-  const _MessageState({
-    required this.icon,
-    required this.title,
-    required this.detail,
-    required this.onRetry,
-  });
-
-  final IconData icon;
-  final String title;
-  final String detail;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final tokens = AiTokens.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 26, color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: AiSpace.s2),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: AiSpace.s1),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.muted,
-                height: 1.5,
-              ),
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(height: AiSpace.s2),
-              FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 加载骨架：三张和真实卡片同高的浅色块，不做旋转动画（design/04 加载一节）。
 class _SkeletonList extends StatelessWidget {
   const _SkeletonList();
@@ -505,7 +433,9 @@ class _SkeletonList extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(4),
+        // 骨架条只有 8~10 高，用 AiRadius.small(8) 会变成胶囊；这里要的是
+        // 「一点点圆」的占位块，不是可交互元素，所以单独取 2。
+        borderRadius: BorderRadius.circular(2),
       ),
     );
     return ListView(

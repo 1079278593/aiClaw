@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import '../src/reflection_groups.dart';
+import 'ai_theme.dart';
 import 'chat_page.dart';
+import 'widgets/ai_states.dart';
 
 class SessionListPage extends StatefulWidget {
   const SessionListPage({
@@ -114,8 +117,10 @@ class _SessionListPageState extends State<SessionListPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: 48,
         title: ListenableBuilder(
           listenable: widget.controller,
           builder: (context, _) {
@@ -126,52 +131,147 @@ class _SessionListPageState extends State<SessionListPage> {
               children: [
                 const Text('会话'),
                 if (accountId.isNotEmpty)
-                  Text(accountId, style: Theme.of(context).textTheme.bodySmall),
+                  Text(
+                    accountId,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: AiTokens.of(context).muted,
+                    ),
+                  ),
               ],
             );
           },
         ),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _create,
-        child: const Icon(Icons.add),
+        actions: [
+          // 新建从悬浮按钮挪到顶栏：FAB 会一直压住列表最后一条，
+          // 而这个动作是「开始一段新对话」，和右上角其它「新建」符号一致。
+          IconButton(
+            onPressed: _create,
+            tooltip: '新建会话',
+            icon: const Icon(Icons.add_comment_outlined),
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: widget.controller.refreshSessions,
         child: ListenableBuilder(
           listenable: widget.controller,
           builder: (context, _) {
-            if (_error != null) return Center(child: Text(_error!));
-            final sessions = widget.controller.sessions;
-            if (sessions.isEmpty) {
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: const [SizedBox(height: 120), Center(child: Text('还没有会话'))],
+            if (_error != null) {
+              return AiScrollableState(
+                onRefresh: widget.controller.refreshSessions,
+                child: AiErrorState(message: _error!, onRetry: _load),
               );
             }
-            return ListView.builder(
+            final sessions = widget.controller.sessions;
+            if (sessions.isEmpty) {
+              return AiScrollableState(
+                onRefresh: widget.controller.refreshSessions,
+                child: const AiEmptyState(
+                  icon: Icons.chat_bubble_outline,
+                  title: '还没有会话',
+                  detail: '点右上角新建一条，或者直接发消息开始。',
+                ),
+              );
+            }
+            return ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s3),
               itemCount: sessions.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 2),
               itemBuilder: (context, index) {
                 final session = sessions[index];
-                return ListTile(
-                  title: Text(session.title.isEmpty ? '未命名' : session.title),
-                  subtitle: Text(session.updatedAt),
+                return _SessionRow(
+                  title: session.title.isEmpty ? '未命名' : session.title,
+                  updatedAt: session.updatedAt,
                   onTap: () => _open(session.id),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (value) async {
-                      if (value == 'rename') await _rename(session);
-                      if (value == 'delete') await _delete(session);
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'rename', child: Text('重命名')),
-                      PopupMenuItem(value: 'delete', child: Text('删除')),
-                    ],
-                  ),
+                  onRename: () => _rename(session),
+                  onDelete: () => _delete(session),
                 );
               },
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// 一条会话。
+///
+/// 不用裸 ListTile：标题、时间、菜单三样东西之间的垂直节奏要压紧，
+/// 而且要让时间在副标题行末尾、和标题左对齐，一行读完就知道「哪条、什么时候」。
+class _SessionRow extends StatelessWidget {
+  const _SessionRow({
+    required this.title,
+    required this.updatedAt,
+    required this.onTap,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final String title;
+  final String updatedAt;
+  final VoidCallback onTap;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final when = reflectionRowTimeLabel(updatedAt, DateTime.now());
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AiRadius.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    if (when.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        when,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: AiTokens.of(context).muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: '更多',
+                iconColor: AiTokens.of(context).muted,
+                padding: EdgeInsets.zero,
+                onSelected: (value) {
+                  if (value == 'rename') onRename();
+                  if (value == 'delete') onDelete();
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'rename', child: Text('重命名')),
+                  PopupMenuItem(value: 'delete', child: Text('删除')),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
