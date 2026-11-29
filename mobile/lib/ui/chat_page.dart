@@ -627,41 +627,454 @@ class _ChatPageState extends State<ChatPage> {
     widget.controller.ensureDraft();
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (context) {
         return ListenableBuilder(
           listenable: widget.controller,
           builder: (context, _) {
-            final provider = widget.controller.draftProvider;
-            final model = config.findModel(provider, widget.controller.draftModel);
-            return SafeArea(
-              child: ListView(
-                children: [
-                  for (final id in config.availableProviders)
-                    ListTile(
-                      title: Text(id),
-                      selected: id == provider,
-                      onTap: () => widget.controller.chooseProvider(id),
-                    ),
-                  const Divider(),
-                  for (final item in config.modelsFor(provider))
-                    ListTile(
-                      title: Text(item.label),
-                      selected: item.id == widget.controller.draftModel,
-                      onTap: () => widget.controller.chooseModel(item.id),
-                    ),
-                  const Divider(),
-                  for (final item in model?.thinking ?? const <ThinkingChoice>[])
-                    ListTile(
-                      title: Text(item.label),
-                      selected: item.id == widget.controller.draftThinking,
-                      onTap: () => widget.controller.chooseThinking(item.id),
-                    ),
-                ],
-              ),
-            );
+            return _ModelSheet(controller: widget.controller, config: config);
           },
         );
       },
+    );
+  }
+}
+
+/// 模型 + 思考档位的选择面板。
+///
+/// 原来的做法是上下三段堆叠（提供商 / 模型 / 思考档位），三个列表混在一起、
+/// 各自还带自己的分隔线：选「glm-5.3」之前得先在一长条里找到它属于哪一家，
+/// 选完之后「low / high / max」又出现在最下面，看不出它是跟着模型走的。
+///
+/// 现在改用左右分栏，和前一个「资料 → 结论」的层级一致：
+///
+///     ┌──────────────────────────────┐
+///     │ 提供商         │ 模型         │  ← 左：这一层是「谁家的」
+///     │  deepseek  ✓  │  ds-v4-flash │
+///     │  dashscope    │  ds-v4-pro ✓ │
+///     │  zai          │              │
+///     │               ├──────────────┤  ← 右下半：档位是模型的属性，
+///     │               │ 思考 low/high│    贴着模型列表放，才读得出从属
+///     └──────────────────────────────┘
+///
+/// 手机上左栏定宽 96，够放「deepseek / dashscope」这类名字；右栏占剩余宽度。
+/// 两侧都限制高度、各自滚动，模型多的时候不会把脑袋顶到屏幕外。
+class _ModelSheet extends StatelessWidget {
+  const _ModelSheet({required this.controller, required this.config});
+
+  final AppController controller;
+  final ServerConfig config;
+
+  static const double _maxHeightFactor = 0.72;
+  static const double _providerWidth = 96;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final provider = controller.draftProvider;
+    final model = config.findModel(provider, controller.draftModel);
+    final models = config.modelsFor(provider);
+    final thinking = model?.thinking ?? const <ThinkingChoice>[];
+    final screen = MediaQuery.sizeOf(context).height;
+    // 弹层高度按内容估算，而不是「量内容高度」。
+    //
+    // 原来用 IntrinsicHeight 包两列 ListView，Flutter 在算内在高度时会
+    // 直接抛 `RenderShrinkWrappingViewport does not support returning
+    // intrinsic dimensions`——列表是懒加载的，本来就量不出总高。
+    // 这里按行高（44 / 胶囊 32）估一遍：两三个模型时弹层是紧凑的一小块，
+    // 模型很多时才长到屏高的 0.72，中间那段仍然不会留一大片空白。
+    const double rowHeight = 44;
+    final modelRows = models.isEmpty ? 1 : models.length;
+    final modelArea = (modelRows * rowHeight).clamp(rowHeight, 5 * rowHeight);
+    // 胶囊一行放不下会折行；宁可多估一行留点余量，也不要算少了被裁掉。
+    final chipRows = thinking.length <= 3 ? 1 : 2;
+    final thinkingArea = thinking.isEmpty
+        ? 0.0
+        : AiSpace.s1 + 1 + AiSpace.s1 + 20 + chipRows * 32 + (chipRows - 1) * AiSpace.s1;
+    final contentHeight = 40 + 20 + modelArea + thinkingArea + AiSpace.s1 + AiSpace.s2;
+    final sheetHeight = contentHeight.clamp(280.0, screen * _maxHeightFactor);
+
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: sheetHeight,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 顶栏只放标题和「完成」：选完直接关掉，不用再去点弹层外面。
+              // 选中结果在下面已经用勾和浅底标出来了，这里不再重复写一遍
+              // 「当前：xxx / xxx / high」，那是一行会随点击不断变长的噪音。
+              SizedBox(
+                height: 40,
+                child: Row(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(left: AiSpace.s1),
+                      child: Text('模型', style: theme.textTheme.titleSmall),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: const Text('完成'),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: _providerWidth,
+                      child: _ProviderColumn(
+                        providers: config.availableProviders,
+                        selected: provider,
+                        onPick: controller.chooseProvider,
+                      ),
+                    ),
+                    // 一列细分隔线：左右两栏都是列表，靠线分出「谁家的 / 哪一档」，
+                    // 比再加两张卡片更省空间。
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
+                      child: SizedBox(width: 1, child: ColoredBox(color: scheme.outlineVariant)),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _SectionLabel('模型'),
+                          Expanded(
+                            child: _ModelColumn(
+                              models: models,
+                              selected: controller.draftModel,
+                              onPick: controller.chooseModel,
+                            ),
+                          ),
+                          if (thinking.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
+                              child: SizedBox(
+                                height: 1,
+                                child: ColoredBox(color: scheme.outlineVariant),
+                              ),
+                            ),
+                            // 档位只有 off / low / high / max 这几个短词，做成
+                            // 一排小胶囊比竖着再列三四行更省高度，也一眼看出
+                            // 它们是一组互斥选项，而不是又一个模型列表。
+                            _SectionLabel('思考档位'),
+                            // 胶囊按内容高度撑开；窄屏折成两行时最多占 96，
+                            // 再多就自己滚，不去挤模型列表。
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 96),
+                              child: SingleChildScrollView(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _ThinkingPicker(
+                                    options: thinking,
+                                    selected: controller.draftThinking,
+                                    onPick: controller.chooseThinking,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 分栏里的小标题。「模型」「思考档位」各自标一次，避免右栏上下两段
+/// 看起来是同一个列表被劈开。
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: AiSpace.s1, bottom: 4),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: AiTokens.of(context).muted,
+              letterSpacing: 0.4,
+            ),
+      ),
+    );
+  }
+}
+
+/// 左栏：提供商。只显示名字，不显示模型数量——那会让这一栏变成一张表格。
+class _ProviderColumn extends StatelessWidget {
+  const _ProviderColumn({
+    required this.providers,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final List<String> providers;
+  final String selected;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ListView.builder(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      itemCount: providers.length,
+      itemBuilder: (context, index) {
+        final id = providers[index];
+        final active = id == selected;
+        return _Row(
+          label: id,
+          active: active,
+          // 左栏用「整行浅底」表达选中，不用勾：勾会让人以为还能多选。
+          showCheck: false,
+          background: active ? scheme.primaryContainer : null,
+          textColor: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+          onTap: () => onPick(id),
+        );
+      },
+    );
+  }
+}
+
+/// 右上半：当前提供商的模型。
+///
+/// 勾只出现在这一层和档位层：它们是单选、且需要知道自己选了哪一个。
+class _ModelColumn extends StatelessWidget {
+  const _ModelColumn({
+    required this.models,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final List<ModelChoice> models;
+  final String selected;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    if (models.isEmpty) {
+      return Center(
+        child: Text(
+          '这家还没有模型',
+          style: theme.textTheme.bodySmall?.copyWith(color: AiTokens.of(context).muted),
+        ),
+      );
+    }
+    return ListView.builder(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      itemCount: models.length,
+      itemBuilder: (context, index) {
+        final item = models[index];
+        final active = item.id == selected;
+        return _Row(
+          label: item.label,
+          active: active,
+          trailing: item.vision ? const _VisionBadge() : null,
+          textColor: active ? scheme.primary : scheme.onSurface,
+          background: active ? scheme.primaryContainer.withValues(alpha: 0.55) : null,
+          onTap: () => onPick(item.id),
+        );
+      },
+    );
+  }
+}
+
+/// 右下半：思考档位。
+///
+/// 原先这里也是一列 ListView，和上面的模型列表长得一模一样，读起来像
+/// 「模型有五个，档位有三个」，而不是「这三个是当前模型的档位」。
+/// 档位是互斥且数量很少的一组值，用一排小胶囊：一屏看完、点一下就换，
+/// 也不再多占三四行高度。
+class _ThinkingPicker extends StatelessWidget {
+  const _ThinkingPicker({
+    required this.options,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final List<ThinkingChoice> options;
+  final String selected;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: AiSpace.s1,
+        children: [
+          for (final option in options)
+            _ThinkingChip(
+              label: option.label,
+              active: option.id == selected,
+              onTap: () => onPick(option.id),
+              textTheme: theme.textTheme,
+              scheme: scheme,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThinkingChip extends StatelessWidget {
+  const _ThinkingChip({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    required this.textTheme,
+    required this.scheme,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final TextTheme textTheme;
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? scheme.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(AiRadius.small),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          // 32 高 + 8 网格的内边距：触摸区够大，又不会把两行胶囊撑成三行。
+          constraints: const BoxConstraints(minHeight: 32),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AiRadius.small),
+            border: Border.all(
+              color: active ? Colors.transparent : scheme.outlineVariant,
+            ),
+          ),
+          // 不要写 alignment：带 alignment 的 Container 会撑满父级给定的
+          // 最大宽度，在 Wrap 里就变成一个占满整行的块，胶囊全被推到下一行。
+          child: Text(
+            label,
+            style: textTheme.labelMedium?.copyWith(
+              color: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 面板里的一行。
+///
+/// 三栏共用一份：高度、内边距、勾的位置都一致，切换时行高不会跳。
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.background,
+    this.textColor,
+    this.trailing,
+    this.showCheck = true,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final Color? background;
+  final Color? textColor;
+  final Widget? trailing;
+
+  /// 是否在行尾画勾。提供商那一栏不画（整行浅底已经说明选中），
+  /// 免得屏幕上同时出现两个勾，看不出哪个是「真正选中的模型」。
+  final bool showCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: background ?? Colors.transparent,
+      borderRadius: BorderRadius.circular(AiRadius.small),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AiSpace.s1,
+            vertical: 10,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: textColor ?? scheme.onSurface,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: 6),
+                trailing!,
+              ],
+              if (active && showCheck) ...[
+                const SizedBox(width: 4),
+                Icon(Icons.check, size: 16, color: scheme.primary),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 视觉模型的小角标。只标「能看图」，不写 modal 之类的配置字段名。
+class _VisionBadge extends StatelessWidget {
+  const _VisionBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(AiRadius.small),
+      ),
+      child: Text(
+        '看图',
+        style: TextStyle(fontSize: 10, height: 1.4, color: scheme.onSecondaryContainer),
+      ),
     );
   }
 }

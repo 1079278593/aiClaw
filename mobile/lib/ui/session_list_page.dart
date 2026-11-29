@@ -176,9 +176,12 @@ class _SessionListPageState extends State<SessionListPage> {
             }
             return ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
+              // 卡片间距 8、页面左右 16、上下 8 / 24：和人物首页同一套
+              // （design/03 卡片行的取舍：内边距 12，卡片间距 8）。
+              // 原来是 2，卡片几乎贴在一起，「一条一条」读不出来。
               padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s3),
               itemCount: sessions.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 2),
+              separatorBuilder: (_, _) => const SizedBox(height: AiSpace.s1),
               itemBuilder: (context, index) {
                 final session = sessions[index];
                 return _SessionRow(
@@ -228,7 +231,7 @@ class _SessionRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
           child: Row(
             children: [
               Expanded(

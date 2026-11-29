@@ -855,6 +855,66 @@ body.reflections-panel #doc-preview-content {
   white-space: pre-wrap;
 }
 
+/* 档案页：整块可用高度都给编辑区，而不是浏览器默认 ~2 行的 textarea。
+ *
+ * 之前的写法只给了 width:100%，textarea 高度跟着 rows 默认值走（约 2 行），
+ * 想多看两句只能去拖右下角那个几乎看不见的把手。这里让它撑满剩余高度、
+ * 自己滚动，和中间阅读区看文档的手感一致。 */
+.people-profile-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.people-profile-hint {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#people-profile-save {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+#people-profile-save:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text1);
+  border-color: var(--border-strong);
+}
+
+#people-profile-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#people-profile {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--md-font-family);
+  font-size: var(--md-font-size);
+  line-height: 1.7;
+  overflow-y: auto;
+}
+
 #reflections-browser[hidden] {
   display: none;
 }

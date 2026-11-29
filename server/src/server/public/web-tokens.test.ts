@@ -227,8 +227,11 @@ describe("Web 主题 token", () => {
     expect(merged, "body 缺 overflow: hidden，整页会出现外层滚动条").toMatch(/overflow:\s*hidden/);
 
     // 三栏自身要能横向排开、固定宽度，不参与拉伸。
-    // 宽度走变量（--sidebar-expanded-width）比写死更对，这里只要求 flex 是「不伸不长」。
-    const sidebar = /#sidebar\s*\{([^}]*)\}/.exec(source);
+    // 宽度与 `flex: 0 0 ...` 只在 shell.css 的 `#sidebar` 里写一次；
+    // product.css 只负责外观（背景、边框），不重复声明尺寸，避免两处
+    // clamp 互相覆盖。这里两处都查，防止有人把规则整段删掉。
+    const shellSource = stripComments(css["shell.css"]);
+    const sidebar = /#sidebar\s*\{([^}]*)\}/.exec(shellSource) ?? /#sidebar\s*\{([^}]*)\}/.exec(source);
     expect(sidebar, "#sidebar 应有独立规则").not.toBeNull();
     expect(sidebar![1], "#sidebar 的 flex 应固定宽度、不参与伸缩").toMatch(/flex:\s*0 0/);
   });

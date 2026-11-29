@@ -332,9 +332,25 @@ export function createPeopleFeature({ state, actions }) {
           <button type="button" data-pane="profile" class="active">档案</button>
         </div>
         ${analysisBar()}
-        <textarea id="people-profile">${escHtml(detail?.profile || "")}</textarea>
-        <button type="button" id="people-profile-save">保存</button>`;
-      stage.querySelector("#people-profile-save")?.addEventListener("click", () => void saveProfile());
+        <div class="people-profile-bar">
+          <span class="people-profile-hint">档案是整理后的结论，这里可以直接改。改完点保存。</span>
+          <button type="button" id="people-profile-save" disabled>保存</button>
+        </div>
+        <textarea id="people-profile" spellcheck="false" placeholder="还没有档案">${escHtml(detail?.profile || "")}</textarea>`;
+      const input = stage.querySelector("#people-profile");
+      const save = stage.querySelector("#people-profile-save");
+      const markDirty = () => {
+        if (save) save.disabled = input.value === (detail?.profile || "");
+      };
+      input?.addEventListener("input", markDirty);
+      // Ctrl/Cmd+S 直接保存：这一屏没有别的输入焦点，不该逼人去找按钮。
+      input?.addEventListener("keydown", (event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          void saveProfile();
+        }
+      });
+      save?.addEventListener("click", () => void saveProfile());
     } else {
       stage.innerHTML = `
         <div class="people-panes">
@@ -468,8 +484,18 @@ export function createPeopleFeature({ state, actions }) {
       path: `${threadPath()}/profile.md`,
       content,
     }));
-    if (!response.ok) actions.showError?.(data.error || "档案标题不完整");
-    else await openPerson(personId);
+    if (!response.ok) {
+      actions.showError?.(data.error || "档案标题不完整");
+      return;
+    }
+    // 只刷新档案内容，不回到「原文」。
+    //
+    // 这里原先调 openPerson()，它会顺手把 pane 复位成 raw——保存完人被弹回
+    // 原文页，还得再点一次「档案」才能继续改，像是保存失败又像是点错了。
+    const { data: latest } = await requestJson(`/api/people/${personId}`);
+    detail = latest;
+    renderStage();
+    syncThread();
   }
 
   /**

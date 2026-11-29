@@ -56,13 +56,14 @@ void main() {
   });
 
   testWidgets('笔记行：标题一行，摘要一行且只占一行', (tester) async {
-    final longText = '时间 14:24  ${'这是一段很长的摘要，' * 20}';
+    final longText = '这是一段很长的摘要，' * 20;
     await tester.pumpWidget(
       _wrap(
         SizedBox(
           width: 320,
           child: ReflectionNoteRow(
             title: '一个非常长的标题用来测试是否会被截断成一行而不是换行显示',
+            when: '今天 14:24',
             preview: longText,
             onTap: () {},
           ),
@@ -78,9 +79,73 @@ void main() {
     expect(preview.overflow, TextOverflow.ellipsis);
     expect(preview.style!.fontSize, lessThan(16));
 
-    // 标题在上，摘要在下
+    // 标题在上，摘要在下；时间在标题右边同一行。
     final titleY = tester.getCenter(find.textContaining('一个非常长的标题')).dy;
     final previewY = tester.getCenter(find.textContaining('这是一段很长的摘要')).dy;
     expect(titleY, lessThan(previewY));
+    final whenX = tester.getCenter(find.text('今天 14:24')).dx;
+    expect(whenX, greaterThan(tester.getCenter(find.textContaining('一个非常长的标题')).dx));
+  });
+
+  testWidgets('两种行都是卡片：白底、圆角 14，和人物 / 会话首页同形', (tester) async {
+    // design/03「两种行」：同一件事（一条可点开的记录）在同一屏应当是
+    // 同一种形状。之前心得是裸 InkWell 铺在页面底色上，两个首页切成
+    // 两个 App，这里把卡片形状钉住。
+    await tester.pumpWidget(
+      _wrap(
+        Column(
+          children: [
+            ReflectionFolderRow(name: '读书笔记', noteCount: 2, onTap: () {}),
+            ReflectionNoteRow(
+              title: '一段标题',
+              when: '今天',
+              preview: '一段摘要',
+              onTap: () {},
+            ),
+          ],
+        ),
+      ),
+    );
+
+    for (final label in const ['读书笔记', '一段标题']) {
+      final material = tester.widget<Material>(
+        find.ancestor(of: find.text(label), matching: find.byType(Material)).first,
+      );
+      expect(material.color, Theme.of(tester.element(find.text(label))).colorScheme.surfaceContainerLow,
+          reason: '「$label」应该是卡片底色，不是页面底色');
+      final shape = material.borderRadius as BorderRadius?;
+      expect(shape?.topLeft.x, 14, reason: '「$label」的圆角应统一为 AiRadius.card');
+    }
+  });
+
+  testWidgets('子文件夹靠左缩进，卡片宽度不变', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      _wrap(
+        Column(
+          children: [
+            ReflectionFolderRow(name: '父', noteCount: 1, onTap: () {}),
+            ReflectionFolderRow(name: '子', noteCount: 1, depth: 1, onTap: () {}),
+          ],
+        ),
+      ),
+    );
+
+    final parent = tester.getRect(find.ancestor(
+      of: find.text('父'),
+      matching: find.byType(Material),
+    ).first);
+    final child = tester.getRect(find.ancestor(
+      of: find.text('子'),
+      matching: find.byType(Material),
+    ).first);
+    // 宽度一致，只是内容整体右移一层。
+    expect(child.width, parent.width);
+    expect(tester.getTopLeft(find.text('子')).dx,
+        greaterThan(tester.getTopLeft(find.text('父')).dx));
   });
 }

@@ -147,6 +147,111 @@ class _PeopleListPageState extends State<PeopleListPage> {
     )).then((_) => _load());
   }
 
+  /// 长按一张卡片：改名 / 删除。
+  ///
+  /// 这两个动作原先只在人物页里，而且是「点标题改名」这种没提示的隐式入口，
+  /// 列表上完全没有。要在列表里收拾一个人，只能先进去、再猜哪里能点。
+  /// 现在长按就和心得、会话列表保持一致：底部弹层列出动作，当前那个名字
+  /// 先填进输入框，改完点保存。
+  Future<void> _cardMenu(PersonSummary person) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s1),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        person.name.isEmpty ? '未命名' : person.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.drive_file_rename_outline),
+                title: const Text('重命名'),
+                onTap: () => Navigator.pop(context, 'rename'),
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: scheme.error),
+                title: Text('删除', style: TextStyle(color: scheme.error)),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (action == null || !mounted) return;
+    if (action == 'rename') await _rename(person);
+    if (action == 'delete') await _delete(person);
+  }
+
+  Future<void> _rename(PersonSummary person) async {
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => _NameDialog(
+        title: '重命名',
+        initial: person.name,
+        action: '保存',
+      ),
+    );
+    if (next == null || next.trim().isEmpty || !mounted) return;
+    // 没改就不发请求：PATCH 一次会顺手改写 profile.md 里的称呼行。
+    if (next.trim() == person.name) return;
+    try {
+      await widget.controller.api.sendJson(
+        'PATCH',
+        apiUri(widget.controller.baseUrl, '/api/people/${person.id}'),
+        token: widget.controller.token,
+        body: {'name': next.trim()},
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _delete(PersonSummary person) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除「${person.name.isEmpty ? '未命名' : person.name}」？'),
+        content: const Text('原文、摘要、档案和对话会一起删掉，不能恢复。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('删除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.controller.api.sendJson(
+        'DELETE',
+        apiUri(widget.controller.baseUrl, '/api/people/${person.id}'),
+        token: widget.controller.token,
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -228,6 +333,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
           return _PersonCard(
             person: person,
             onTap: () => _open(person),
+            onLongPress: () => _cardMenu(person),
           );
         },
       ),
@@ -293,10 +399,15 @@ class _PeopleListPageState extends State<PeopleListPage> {
 /// 不用 [ListTile]：它的固定高度和 16 左右的内边距在「名字 + 一句摘要 + 时间」
 /// 三行内容上会显得又空又散。这里自己排版，行距按字号收紧。
 class _PersonCard extends StatelessWidget {
-  const _PersonCard({required this.person, required this.onTap});
+  const _PersonCard({
+    required this.person,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   final PersonSummary person;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +426,7 @@ class _PersonCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
           child: Row(
@@ -479,14 +591,18 @@ class _SkeletonList extends StatelessWidget {
 }
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog();
+  const _NameDialog({this.title = '新建', this.initial = '', this.action = '建立'});
+
+  final String title;
+  final String initial;
+  final String action;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {
@@ -497,11 +613,11 @@ class _NameDialogState extends State<_NameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('新建'),
+      title: Text(widget.title),
       content: TextField(controller: _name, autofocus: true, decoration: const InputDecoration(labelText: '称呼')),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(context, _name.text), child: const Text('建立')),
+        TextButton(onPressed: () => Navigator.pop(context, _name.text), child: Text(widget.action)),
       ],
     );
   }

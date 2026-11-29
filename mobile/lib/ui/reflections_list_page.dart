@@ -318,10 +318,16 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
                                 ),
                               )
                             : ListView(
-                                padding: const EdgeInsets.only(bottom: reflectionsEntryReserve),
-                                children: [
-                                  for (final folder in _roots) _folderTile(folder, 0),
-                                ],
+                                // 和「聊天 / 人物」同一套边距：左右 16、上 8、
+                                // 卡片间距 8（design/03 卡片行）。底部留出
+                                // 心得对话入口那一行的位置，最后一张卡不会被压住。
+                                padding: const EdgeInsets.fromLTRB(
+                                  AiSpace.s2,
+                                  AiSpace.s1,
+                                  AiSpace.s2,
+                                  reflectionsEntryReserve,
+                                ),
+                                children: _folderTiles(_roots, 0),
                               ),
                       ),
           ),
@@ -350,11 +356,16 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
     );
   }
 
-  Widget _folderTile(_Node folder, int depth) {
-    final nested = folder.folders;
-    final open = _expanded.contains(folder.path);
-    return Column(
-      children: [
+  /// 把文件夹树拍平成一串卡片：每张卡自己带 8 的底部间距。
+  ///
+  /// 之前是 `Column` 里嵌 `Column`，卡片之间既没有间距、又在展开时多出一层
+  /// 容器；拍平以后父卡和子卡只差一层左缩进，滚动和间距都只有一套规则。
+  List<Widget> _folderTiles(List<_Node> folders, int depth) {
+    final tiles = <Widget>[];
+    for (final folder in folders) {
+      final nested = folder.folders;
+      final open = _expanded.contains(folder.path);
+      tiles.add(
         ReflectionFolderRow(
           name: folder.name,
           noteCount: folder.totalNotes,
@@ -371,10 +382,13 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
           onTap: () => _openFolder(folder),
           onLongPress: () => _folderMenu(folder),
         ),
-        if (open)
-          for (final child in nested) _folderTile(child, depth + 1),
-      ],
-    );
+      );
+      if (open) tiles.addAll(_folderTiles(nested, depth + 1));
+    }
+    return [
+      for (final tile in tiles)
+        Padding(padding: const EdgeInsets.only(bottom: AiSpace.s1), child: tile),
+    ];
   }
 }
 
@@ -443,15 +457,26 @@ class _NotesPageState extends State<_NotesPage> {
 
   String _noteTitle(_Node note) => note.title.isEmpty ? note.name : note.title;
 
-  /// 一行摘要：时间在前，正文在后面，跟苹果备忘录一致。
-  String _notePreview(_Node note) {
-    final when = reflectionRowTimeLabel(
+  /// 列表里的一张卡：左右 16、卡间距 8，和一级页 / 聊天 / 人物完全一致。
+  Widget _row(Widget child) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s2, AiSpace.s1),
+      child: child,
+    );
+  }
+
+  /// 一行时间：「今天 14:24」这类，放标题右边。
+  String _noteTime(_Node note) {
+    return reflectionRowTimeLabel(
       note.updatedAt.isEmpty ? note.occurredAt : note.updatedAt,
       DateTime.now(),
     );
+  }
+
+  /// 一行摘要：只留正文，时间已经单独放到标题右侧。
+  String _notePreview(_Node note) {
     final excerpt = note.excerpt.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final line = [when, excerpt].where((part) => part.isNotEmpty).join('  ');
-    return line.isEmpty ? '无正文' : line;
+    return excerpt.isEmpty ? '无正文' : excerpt;
   }
 
   Future<void> _noteMenu(_Node note) async {
@@ -737,12 +762,14 @@ class _NotesPageState extends State<_NotesPage> {
                     padding: const EdgeInsets.symmetric(horizontal: AiSpace.s4),
                   )
                 : ListView(
-                    padding: const EdgeInsets.only(bottom: AiSpace.s3),
+                    // 一级页和这里用同一套卡片：左右 16、卡片间距 8。
+                    // 分组标题自己带左右留白，所以列表本身不再加水平内边距。
+                    padding: const EdgeInsets.only(top: AiSpace.s1, bottom: AiSpace.s3),
                     children: [
                       if (_folder.folders.isNotEmpty) ...[
                         const _GroupLabel('文件夹'),
                         for (final folder in _folder.folders)
-                          ReflectionFolderRow(
+                          _row(ReflectionFolderRow(
                             name: folder.name,
                             noteCount: folder.totalNotes,
                             onTap: () async {
@@ -758,13 +785,14 @@ class _NotesPageState extends State<_NotesPage> {
                               await _reload();
                             },
                             onLongPress: () => _childFolderMenu(folder),
-                          ),
+                          )),
                       ],
                       for (final label in labels) ...[
                         _GroupLabel(label),
                         for (final note in groups[label]!)
-                          ReflectionNoteRow(
+                          _row(ReflectionNoteRow(
                             title: _noteTitle(note),
+                            when: _noteTime(note),
                             preview: _notePreview(note),
                             onTap: () async {
                               await Navigator.of(context).push(
@@ -779,7 +807,7 @@ class _NotesPageState extends State<_NotesPage> {
                               await _reload();
                             },
                             onLongPress: () => _noteMenu(note),
-                          ),
+                          )),
                       ],
                     ],
                   ),
