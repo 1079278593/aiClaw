@@ -9,7 +9,7 @@ class PeopleListPage extends StatefulWidget {
     super.key,
     required this.controller,
     this.sort = 'recent',
-    this.initialPane = PersonPane.raw,
+    this.initialPane = PersonPane.profile,
     this.embedded = false,
     this.onOpen,
   });
@@ -119,7 +119,9 @@ class _PeopleListPageState extends State<PeopleListPage> {
         controller: widget.controller,
         personId: person.id,
         initialName: person.name,
-        initialPane: _sort == 'name' ? PersonPane.profile : widget.initialPane,
+        // 打开人物页默认停在档案：它是整理后的结论，比原文更有用。
+        // 按名字排序时也不例外，保持「进去先看档案」这一条规则。
+        initialPane: widget.initialPane,
       ),
     )).then((_) => _load());
   }

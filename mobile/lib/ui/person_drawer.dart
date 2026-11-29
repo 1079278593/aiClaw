@@ -203,57 +203,36 @@ class _PersonDrawerState extends State<PersonDrawer> {
               ],
             ),
           ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.zero,
+          // 三段：对话列表（可滚动） / 新建 + 资料页切换 / 自动整理。
+          //
+          // 以前「原文 / 摘要 / 档案 / 新建对话」四行挤在列表上面，占掉一屏的
+          // 五分之一，而真正需要翻的会话列表反而被压到下面。现在把「看哪一类
+          // 资料」收进一个 segment，新建对话贴着它——这两件事都属于「换个地方看」。
+          Expanded(child: _chatList(theme)),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _paneRow('raw'),
-                _paneRow('digest'),
-                _paneRow('profile'),
-                ListTile(
-                  leading: const Icon(Icons.add),
-                  title: const Text('新建对话'),
-                  onTap: widget.onCreateChat,
-                ),
-                const Divider(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text('对话', style: theme.textTheme.labelMedium)),
-                      // 这几条会话不属于任何一页，只有停在「对话」页时才有「当前」。
-                      // 停在原文 / 摘要 / 档案时不标任何一条，避免两个地方同时高亮、
-                      // 让人以为在看原文时也已经切到了某条对话。
-                      if (widget.currentPane != 'consult' && _currentId != null)
-                        Text(
-                          '未选中',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.outline,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text(
-                      _error!,
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                // 新建放在 segment 上面：它是动作，segment 才是位置选择，
+                // 用户「想聊点新的」时先按到的是按钮。
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: widget.onCreateChat,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('新建对话'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 36),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (_sessions.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
-                    child: Text('还没有对话'),
-                  )
-                else
-                  for (final session in _sessions) _chatRow(session),
+                ),
+                const SizedBox(height: 4),
+                _paneSegment(),
               ],
             ),
           ),
@@ -266,14 +245,98 @@ class _PersonDrawerState extends State<PersonDrawer> {
     );
   }
 
-  Widget _paneRow(String key) {
-    final selected = widget.currentPane == key;
-    return ListTile(
-      leading: Icon(personPaneIcon(key)),
-      title: Text(personPaneLabel(key)),
-      selected: selected,
-      trailing: selected ? const Icon(Icons.check, size: 18) : null,
-      onTap: () => widget.onSelectPane(key),
+  /// 资料页切换：「档案 / 摘要 / 原文」。
+  ///
+  /// 顺序刻意与内容密度一致：档案是整理后的结论，摘要次之，原文最原始。
+  /// 默认也停在这里的第一个（档案），抽屉和页面因此指向同一件事。
+  Widget _paneSegment() {
+    // 「对话」不在这组里：它由上面的会话列表承担，点某条会话就等于进了对话。
+    const keys = <String>['profile', 'digest', 'raw'];
+    final current = keys.contains(widget.currentPane) ? widget.currentPane : keys.first;
+    return SegmentedButton<String>(
+      segments: [
+        for (final key in keys)
+          ButtonSegment<String>(
+            value: key,
+            icon: Icon(personPaneIcon(key), size: 16),
+            label: Text(personPaneLabel(key)),
+          ),
+      ],
+      selected: {current},
+      // 抽屉只有 75% 宽，三段文字 + 图标很容易溢出，压紧内边距并让字号跟着缩。
+      style: SegmentedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        textStyle: const TextStyle(fontSize: 12),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      // segment 的意义就是「三者选一」，不允许取消选中。
+      emptySelectionAllowed: false,
+      onSelectionChanged: (selection) => widget.onSelectPane(selection.first),
+    );
+  }
+
+  /// 第一个缺口：只有会话列表。
+  Widget _chatList(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '对话列表',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              // 这几条会话不属于任何一页，只有停在「对话」页时才有「当前」。
+              // 停在档案 / 摘要 / 原文时不标任何一条，避免两个地方同时高亮、
+              // 让人以为在看档案时也已经切到了某条对话。
+              if (widget.currentPane != 'consult' && _currentId != null)
+                Text(
+                  '未选中',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              _error!,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+            ),
+          ),
+        Expanded(
+          child: Builder(
+            builder: (context) {
+              if (_loading) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (_sessions.isEmpty) {
+                return const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Text('还没有对话'),
+                  ),
+                );
+              }
+              return ListView(
+                padding: EdgeInsets.zero,
+                children: [for (final session in _sessions) _chatRow(session)],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 

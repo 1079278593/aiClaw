@@ -95,11 +95,13 @@ Future<void> _pump(WidgetTester tester, AppController controller, {Size size = c
 ///
 /// 不用 `pumpAndSettle`：对话页在测试环境里连不上服务端，顶栏下面挂着一条
 /// 永不停止的进度条，settle 永远等不完。抽屉动画 246ms，给 300ms 足够。
-Future<void> _openDrawer(WidgetTester tester, {String pane = '原文'}) async {
+Future<void> _openDrawer(WidgetTester tester, {String pane = '档案'}) async {
   if (pane == '对话') {
     // 对话页的页切换按钮只有图标，用当前页的图标定位。
     await tester.tap(find.byIcon(Icons.forum_outlined).last);
   } else {
+    // 资料页的顶栏按钮写着当前页名。进入页面默认停在「档案」，
+    // 按当前那个名字打开抽屉，别写死某一页。
     await tester.tap(find.widgetWithText(TextButton, pane));
   }
   await tester.pump();
@@ -108,6 +110,20 @@ Future<void> _openDrawer(WidgetTester tester, {String pane = '原文'}) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  /// 打开抽屉并用 segment 切到某一页。进入页面默认停在「档案」，
+  /// 所以需要其它页的用例必须显式切过去，不能依赖默认值。
+  Future<void> goTo(WidgetTester tester, String label) async {
+    // 顶栏按钮的名字就是当前页名；默认是档案。
+    final current = find.widgetWithText(TextButton, '档案');
+    await _openDrawer(tester, pane: current.evaluate().isNotEmpty ? '档案' : '原文');
+    await tester.tap(find.descendant(
+      of: find.byType(SegmentedButton<String>),
+      matching: find.text(label),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+  }
 
   for (final size in const [Size(320, 640), Size(400, 900)]) {
     testWidgets('人物页在 ${size.width.toInt()} 宽不出溢出', (tester) async {
@@ -118,7 +134,8 @@ void main() {
       expect(error, isNull, reason: '窄屏出现布局溢出：$error');
       // 手机版没有常驻页签行：顶栏只有一个「图标 + 当前页名」的按钮。
       expect(find.byType(ChoiceChip), findsNothing);
-      expect(find.widgetWithText(TextButton, '原文'), findsOneWidget);
+      // 进入页面默认停在「档案」：抽屉 segment 的第一个也是档案，两处一致。
+      expect(find.widgetWithText(TextButton, '档案'), findsOneWidget);
     });
   }
 
@@ -126,14 +143,16 @@ void main() {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
 
-    // 每页各有自己的图标，不是所有页共用一个「菜单」图标。
-    expect(find.byIcon(Icons.chat_bubble_outline), findsWidgets);
-    await _openDrawer(tester);
-    await tester.tap(find.text('档案'));
-    await tester.pumpAndSettle();
-
+    // 默认停在档案：顶栏按钮的图标与文字都应是档案的那一套。
     expect(find.byIcon(Icons.badge_outlined), findsWidgets);
     expect(find.widgetWithText(TextButton, '档案'), findsOneWidget);
+
+    // 每页各有自己的图标，不是所有页共用一个「菜单」图标。
+    await _openDrawer(tester, pane: '档案');
+    await tester.tap(find.text('原文'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(TextButton, '原文'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -167,23 +186,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('抽屉第一段是原文/摘要/档案/新建对话，下面是这个人的对话', (tester) async {
+  testWidgets('抽屉是三段：对话列表 / 新建+segment / 自动整理', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
     await _openDrawer(tester);
 
-    for (final label in const ['原文', '摘要', '档案', '新建对话']) {
-      // 顶栏按钮也叫「原文」，抽屉里那一行要按 ListTile 找。
-      if (label == '原文') {
-        expect(find.widgetWithText(ListTile, label), findsOneWidget);
-      } else {
-        expect(find.text(label), findsOneWidget, reason: '抽屉缺少 $label');
-      }
-    }
-    // 当前页有勾选标记，后面才是对话列表。
-    expect(find.byIcon(Icons.check), findsOneWidget);
+    // 上段：会话列表的表头与内容。
+    expect(find.text('对话列表'), findsOneWidget);
     expect(find.text('很长的对话名称用来挤压窄屏布局'), findsOneWidget);
-    expect(find.byType(Divider), findsWidgets);
+
+    // 中段：新建按钮 + 资料页 segment（档案 / 摘要 / 原文，不含「对话」）。
+    expect(find.text('新建对话'), findsOneWidget);
+    final segment = find.byType(SegmentedButton<String>);
+    expect(segment, findsOneWidget);
+    for (final label in const ['档案', '摘要', '原文']) {
+      expect(
+        find.descendant(of: segment, matching: find.text(label)),
+        findsOneWidget,
+        reason: 'segment 缺少 $label',
+      );
+    }
+    // 「对话」由上面的会话列表承担，不该再出现在 segment 里。
+    expect(
+      find.descendant(of: segment, matching: find.text('对话')),
+      findsNothing,
+    );
+    // 默认选中档案：按 segment 的顺序，第一个就是当前页。
+    final button = tester.widget<SegmentedButton<String>>(segment);
+    expect(button.selected, {'profile'});
+
+    // 下段：自动整理开关。
+    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(find.text('自动整理'), findsOneWidget);
+
+    // 上下结构：列表在新建/segment 之上，开关在它们之下。
+    final listY = tester.getCenter(find.text('对话列表')).dy;
+    final newY = tester.getCenter(find.text('新建对话')).dy;
+    final switchY = tester.getCenter(find.text('自动整理')).dy;
+    expect(listY, lessThan(newY), reason: '对话列表应在新建按钮之上');
+    expect(newY, lessThan(switchY), reason: '新建与 segment 应在自动整理之上');
+
     expect(tester.takeException(), isNull);
   });
 
@@ -291,19 +333,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('停在原文时，对话列表里没有任何一条被标成选中', (tester) async {
+  testWidgets('停在档案时，对话列表里没有任何一条被标成选中', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
     await _openDrawer(tester);
 
-    // 「原文」这一行有勾，会话行不该同时带选中底色：那不是两个地方都高亮，
-    // 而是在看原文时不该声称「你正在看某条对话」。
-    expect(find.widgetWithText(ListTile, '原文').evaluate().isNotEmpty, isTrue);
+    // 默认停在档案。看资料的时候不该声称「你正在看某条对话」，
+    // 所以会话行不能带选中底色，还要明说未选中。
+    expect(find.byType(SegmentedButton<String>), findsOneWidget);
     final selectedTiles = tester
         .widgetList<ListTile>(find.byType(ListTile))
         .where((tile) => tile.selected == true)
         .toList();
-    expect(selectedTiles, hasLength(1), reason: '只应有「原文」这一行被选中');
+    expect(selectedTiles, isEmpty, reason: '停在档案时不该有会话被选中');
     expect(find.widgetWithText(ListTile, '很长的对话名称用来挤压窄屏布局').evaluate(), isNotEmpty);
     expect(find.text('未选中'), findsOneWidget, reason: '应说明当前没有选中的对话');
     expect(tester.takeException(), isNull);
@@ -347,6 +389,7 @@ void main() {
   testWidgets('原文页的说话人是三选一分段，不是开关加一个会变字的按钮', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
+    await goTo(tester, '原文');
 
     // 三档同时可见，才能看出当前在哪一档。
     expect(find.text('自己'), findsOneWidget);
@@ -370,6 +413,7 @@ void main() {
   testWidgets('键盘开着时点原文空白先收键盘，不弹修改框', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
+    await goTo(tester, '原文');
 
     // 输入框拿到焦点，相当于键盘弹起。
     await tester.tap(find.byType(TextField).first);
@@ -386,10 +430,7 @@ void main() {
   testWidgets('档案页没改动时不出现保存行，聚焦后能收起键盘', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
-    await _openDrawer(tester);
-    await tester.tap(find.text('档案'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 320));
+    // 进入页面已经是档案页，不需要再切。
 
     // 一进来什么都没改：不该有「保存」，这一行完全不占高度。
     expect(find.text('保存'), findsNothing);
@@ -412,10 +453,7 @@ void main() {
     final api = _Api();
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
-    await _openDrawer(tester);
-    await tester.tap(find.text('档案'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 320));
+    // 进入页面已经是档案页。
 
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
@@ -440,10 +478,7 @@ void main() {
     final api = _Api();
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
-    await _openDrawer(tester);
-    await tester.tap(find.text('档案'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 320));
+    // 进入页面已经是档案页。
 
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();

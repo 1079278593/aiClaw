@@ -25,7 +25,7 @@ class PersonPage extends StatefulWidget {
     required this.controller,
     required this.personId,
     required this.initialName,
-    this.initialPane = PersonPane.raw,
+    this.initialPane = PersonPane.profile,
     this.embedded = false,
     this.includeConsult = false,
     this.onConsultChanged,
@@ -97,7 +97,7 @@ class _PersonPageState extends State<PersonPage>
   final _speech = SpeechToText();
   final _soundLevel = ValueNotifier<double>(0);
   late final AnimationController _pulse;
-  var _pane = PersonPane.raw;
+  var _pane = PersonPane.profile;
   var _name = '';
   var _profile = '';
   var _digest = '';
@@ -861,8 +861,8 @@ class _PersonPageState extends State<PersonPage>
       onSelectPane: (key) {
         _closeDrawer();
         _setPane(switch (key) {
-          'digest' => PersonPane.digest,
           'profile' => PersonPane.profile,
+          'digest' => PersonPane.digest,
           _ => PersonPane.raw,
         });
       },
@@ -942,10 +942,12 @@ class _PersonPageState extends State<PersonPage>
   Widget _paneBar() {
     return LayoutBuilder(
       builder: (context, constraints) {
+        // 顺序与抽屉里的 segment 一致：档案 → 摘要 → 原文 → 对话。
+        // 同一组页在两处用不同顺序，会让「默认停在哪」变成随机。
         final panes = <PersonPane>[
-          PersonPane.raw,
-          PersonPane.digest,
           PersonPane.profile,
+          PersonPane.digest,
+          PersonPane.raw,
           if (widget.includeConsult || !widget.embedded) PersonPane.consult,
         ];
         return SingleChildScrollView(
