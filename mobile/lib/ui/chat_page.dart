@@ -156,7 +156,7 @@ class _ChatPageState extends State<ChatPage> {
         final runtime = machine.runtimeOf(widget.sessionId);
         final streaming = runtime.isStreaming;
         final draftImages = widget.controller.draftImages;
-        final actions = _actions(context, runtime);
+        final actions = _actions();
         return Scaffold(
           appBar: widget.showAppBar
               ? AppBar(
@@ -300,7 +300,7 @@ class _ChatPageState extends State<ChatPage> {
                       // 而那句话永远是同一句（档案总是自动带上），等于每次都在
                       // 重复同一句没有变化的说明，还占掉一行高度。
                       // 事实用一个小徽章说清就够；动作收成一个紧凑按钮。
-                      if (widget.consult != null) _consultBar(streaming, runtime),
+                      _composerToolBar(streaming, runtime),
                       Row(
                         children: [
                           Expanded(
@@ -345,87 +345,83 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// 输入框上方那一行。
+  /// 输入框上方那一行：左边最多一个「整理」，右边固定是五个入口。
   ///
-  /// 以前这里放「谁的档案」徽章 + 「整理」，而模型 / 领域 / 附图 / 压缩 / 附带文档
-  /// 收在输入框右边的「⋯」菜单里——两处都是低频入口，却占了两块地方。
-  ///
-  /// 现在合成一行：左边是「整理」这个**动作**，右边是其余入口。
-  /// 徽章去掉是因为名字就在上方标题里，同一个名字再写一遍没有信息量。
-  Widget _consultBar(bool streaming, SessionRuntime runtime) {
-    final consult = widget.consult!;
-    final canOrganize = !streaming && consult.canOrganize;
-    // 导航栏已经放了一份时（非嵌入式），这里只补「整理」，
-    // 否则同一排按钮会出现两次。
-    final showExtras = widget.embedded;
+  /// 聊天页、人物-对话、心得对话共用这一份，AppBar 不再重复放模型 / 领域 /
+  /// 图片 / 压缩 / 附带文档——那会让同一排按钮在页面顶部和输入框上方各出现
+  /// 一次，宽窄两种布局还得各维护一遍。
+  /// 具体位置：模型、领域、附图、压缩、附带文档从右往左排，和人物-对话页一致。
+  Widget _composerToolBar(bool streaming, SessionRuntime runtime) {
+    final consult = widget.consult;
+    final canOrganize = !streaming && consult != null && consult.canOrganize;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         children: [
-          // 整理是低频动作，收成小号文字按钮；跑着的时候禁用，不留一个假按钮。
+          // 整理只在人物-对话里存在：那时左边留出这个低频动作，
+          // 普通聊天与心得对话左边就是空的，五个图标仍然贴右。
           //
           // 这一行在 320 宽屏上只剩不到 60pt 给它（右边 5 个 44 宽按钮已经
           // 占去大半），所以内边距收到 4、图标 14：再松一点就会把整行撑爆。
-          TextButton.icon(
-            onPressed: canOrganize
-                ? () {
-                    widget.onOrganizeSent?.call();
-                    widget.controller.sendChat('', person: consult, organize: true);
-                  }
-                : null,
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            icon: const Icon(Icons.auto_awesome, size: 14),
-            label: const Text('整理'),
-          ),
-          const Spacer(),
-          if (showExtras) ...[
-            _barIcon(
-              icon: Icons.tune,
-              tooltip: '模型',
-              onPressed: () => _pickModel(context),
-            ),
-            const SizedBox(width: _barIconGap),
-            _barIcon(
-              icon: Icons.bookmarks_outlined,
-              tooltip: runtime.experts?.isNotEmpty == true
-                  ? '领域：${runtime.experts!.join('、')}'
-                  : '领域',
-              badge: runtime.experts?.length ?? 0,
-              onPressed: () => showExpertsSheet(
-                context,
-                controller: widget.controller,
-                sessionId: widget.sessionId,
+          if (consult != null)
+            TextButton.icon(
+              onPressed: canOrganize
+                  ? () {
+                      widget.onOrganizeSent?.call();
+                      widget.controller.sendChat('', person: consult, organize: true);
+                    }
+                  : null,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
+              icon: const Icon(Icons.auto_awesome, size: 14),
+              label: const Text('整理'),
             ),
-            const SizedBox(width: _barIconGap),
-            _barIcon(
-              icon: Icons.photo_library_outlined,
-              tooltip: '从相册添加图片',
-              onPressed: _pickImage,
+          const Spacer(),
+          _barIcon(
+            icon: Icons.tune,
+            tooltip: '模型',
+            onPressed: () => _pickModel(context),
+          ),
+          const SizedBox(width: _barIconGap),
+          _barIcon(
+            icon: Icons.bookmarks_outlined,
+            tooltip: runtime.experts?.isNotEmpty == true
+                ? '领域：${runtime.experts!.join('、')}'
+                : '领域',
+            badge: runtime.experts?.length ?? 0,
+            onPressed: () => showExpertsSheet(
+              context,
+              controller: widget.controller,
+              sessionId: widget.sessionId,
             ),
-            const SizedBox(width: _barIconGap),
-            _barIcon(
-              icon: Icons.compress,
-              tooltip: '压缩',
-              onPressed: _compact,
-            ),
-            const SizedBox(width: _barIconGap),
-            // 这是个开关，不是按钮：用图标亮/暗表达状态，比塞进菜单里
-            // 「开 / 关附带当前文档」那种要展开才知道当前值的写法更直接。
-            _barIcon(
-              icon: widget.controller.attachDocument
-                  ? Icons.attach_file
-                  : Icons.attach_file_outlined,
-              tooltip: widget.controller.attachDocument ? '已附带当前文档' : '附带当前文档',
-              active: widget.controller.attachDocument,
-              onPressed: () => widget.controller.setAttachDocument(!widget.controller.attachDocument),
-            ),
-          ],
+          ),
+          const SizedBox(width: _barIconGap),
+          _barIcon(
+            icon: Icons.photo_library_outlined,
+            tooltip: '从相册添加图片',
+            onPressed: _pickImage,
+          ),
+          const SizedBox(width: _barIconGap),
+          _barIcon(
+            icon: Icons.compress,
+            tooltip: '压缩',
+            onPressed: _compact,
+          ),
+          const SizedBox(width: _barIconGap),
+          // 这是个开关，不是按钮：用图标亮/暗表达状态，比塞进菜单里
+          // 「开 / 关附带当前文档」那种要展开才知道当前值的写法更直接。
+          _barIcon(
+            icon: widget.controller.attachDocument
+                ? Icons.attach_file
+                : Icons.attach_file_outlined,
+            tooltip: widget.controller.attachDocument ? '已附带当前文档' : '附带当前文档',
+            active: widget.controller.attachDocument,
+            onPressed: () => widget.controller.setAttachDocument(!widget.controller.attachDocument),
+          ),
         ],
       ),
     );
@@ -469,45 +465,14 @@ class _ChatPageState extends State<ChatPage> {
   static const double _barIconHeight = 36;
   static const double _barIconGap = 3;
 
-  /// 模型 / 领域 / 更多。AppBar 与嵌入式工具条共用同一份，
-  /// 否则嵌进人物页时功能会少一半。
-  List<Widget> _actions(BuildContext context, SessionRuntime runtime) {
+  /// AppBar 右侧只放页面级入口：历史会话 + 调用方追加的按钮。
+  ///
+  /// 模型 / 领域 / 附图 / 压缩 / 附带文档已经统一放到输入框上方那一行
+  /// （[_composerToolBar]），三种聊天页面共用一份，不再在导航栏重复。
+  List<Widget> _actions() {
     return [
       if (widget.onHistory != null)
         IconButton(onPressed: widget.onHistory, icon: const Icon(Icons.history), tooltip: '历史会话'),
-      IconButton(onPressed: () => _pickModel(context), icon: const Icon(Icons.tune), tooltip: '模型'),
-      IconButton(
-        onPressed: () => showExpertsSheet(
-          context,
-          controller: widget.controller,
-          sessionId: widget.sessionId,
-        ),
-        icon: Badge(
-          isLabelVisible: (runtime.experts?.isNotEmpty ?? false),
-          label: Text('${runtime.experts?.length ?? 0}'),
-          child: const Icon(Icons.bookmarks_outlined),
-        ),
-        tooltip: runtime.experts?.isNotEmpty == true
-            ? '领域：${runtime.experts!.join('、')}'
-            : '领域',
-      ),
-      PopupMenuButton<String>(
-        onSelected: (value) {
-          if (value == 'compact') _compact();
-          if (value == 'attach') {
-            widget.controller.setAttachDocument(!widget.controller.attachDocument);
-          }
-          if (value == 'image') _pickImage();
-        },
-        itemBuilder: (context) => [
-          const PopupMenuItem(value: 'image', child: Text('从相册添加图片')),
-          const PopupMenuItem(value: 'compact', child: Text('压缩')),
-          PopupMenuItem(
-            value: 'attach',
-            child: Text(widget.controller.attachDocument ? '关闭附带当前文档' : '附带当前文档'),
-          ),
-        ],
-      ),
       ...?widget.extraActions,
     ];
   }

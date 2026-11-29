@@ -189,14 +189,6 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  Future<String?> lastActiveSessionId() => _guard(_lastActiveSessionId());
-
-  Future<String?> _lastActiveSessionId() async {
-    final payload = await api.getJson(apiUri(baseUrl, '/api/app-state'), token: token);
-    final id = payload['lastActiveSessionId'];
-    return id is String && id.isNotEmpty ? id : null;
-  }
-
   /// 心得对话用的独立会话（plan_reflections_chat.md §7.4）。
   /// 它不出现在聊天列表里，join 时也不会覆盖 `lastActiveSessionId`。
   String? reflectionsSessionId;
@@ -709,6 +701,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
             name: '${item['name'] ?? ''}',
             path: '${item['path'] ?? ''}',
             kind: '${item['kind'] ?? ''}',
+            count: item['count'] is num ? (item['count'] as num).toInt() : 0,
           ),
     ];
   }
@@ -922,10 +915,13 @@ class OpenDocument {
 }
 
 class TreeEntry {
-  const TreeEntry({required this.name, required this.path, required this.kind});
+  const TreeEntry({required this.name, required this.path, required this.kind, this.count = 0});
   final String name;
   final String path;
   final String kind;
+
+  /// 目录里递归统计的正文篇数。文件恒为 0。
+  final int count;
 }
 
 class KnowledgeBase {
@@ -933,6 +929,9 @@ class KnowledgeBase {
   final String name;
   final String description;
   final List<String> files;
+
+  /// 这个知识库里有多少篇正文（不含 `index.md`）。
+  int get fileCount => files.length;
 }
 
 class FileHit {

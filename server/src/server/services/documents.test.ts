@@ -43,6 +43,11 @@ describe("16. 文档浏览器根集合", () => {
     }
     const ok = await listDocBrowserEntries("knowledge_base", config());
     expect(ok.entries.map((entry) => entry.name)).toContain("库");
+    // 目录带递归篇数（跳过 _index.md），文件不带：移动端「目录」列表要在
+    // 行尾显示数量，和心得文件夹一致。
+    const library = ok.entries.find((entry) => entry.name === "库");
+    expect(library?.kind).toBe("directory");
+    expect(library?.count).toBe(2);
     // distill 是只读的派生物区，可浏览以便人工核对。
     await expect(listDocBrowserEntries("distill", config())).resolves.toBeTruthy();
   });

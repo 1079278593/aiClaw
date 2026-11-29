@@ -318,9 +318,8 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
                                 ),
                               )
                             : ListView(
-                                // 和「聊天 / 人物」同一套边距：左右 16、上 8、
-                                // 卡片间距 8（design/03 卡片行）。底部留出
-                                // 心得对话入口那一行的位置，最后一张卡不会被压住。
+                                // 和「聊天 / 人物 / 文档」同一套卡片规格（`AiCardRow`）。
+                                // 底部留出心得对话入口那一行的位置，最后一张卡不会被压住。
                                 padding: const EdgeInsets.fromLTRB(
                                   AiSpace.s2,
                                   AiSpace.s1,
@@ -387,7 +386,7 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
     }
     return [
       for (final tile in tiles)
-        Padding(padding: const EdgeInsets.only(bottom: AiSpace.s1), child: tile),
+        Padding(padding: const EdgeInsets.only(bottom: AiCardRow.gap), child: tile),
     ];
   }
 }
@@ -457,10 +456,10 @@ class _NotesPageState extends State<_NotesPage> {
 
   String _noteTitle(_Node note) => note.title.isEmpty ? note.name : note.title;
 
-  /// 列表里的一张卡：左右 16、卡间距 8，和一级页 / 聊天 / 人物完全一致。
+  /// 列表里的一张卡：左右 16、卡间距 8，和其它首页一致（`AiCardRow`）。
   Widget _row(Widget child) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s2, AiSpace.s1),
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s2, AiCardRow.gap),
       child: child,
     );
   }

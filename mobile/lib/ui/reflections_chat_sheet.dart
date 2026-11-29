@@ -78,8 +78,8 @@ class _ReflectionsChatPageState extends State<_ReflectionsChatPage> {
           // 会话位由 `showReflectionsChat` 在 pop 之后还原。
           onOrganizeSent: () => Navigator.of(context).maybePop(),
           extraActions: [
-            // 手机宽度放不下四个图标按钮。低频的「上下文」和带角标的「待应用」
-            // 收进溢出菜单，图片 / 模型 / 更多仍直接可见。
+            // 只放这一页独有的两个入口。模型 / 领域 / 附图 / 压缩 / 附带文档
+            // 和聊天页一样在输入框上方那一行，不在这里重复。
             PopupMenuButton<String>(
               tooltip: '更多操作',
               onSelected: (value) {

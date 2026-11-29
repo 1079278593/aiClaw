@@ -325,9 +325,9 @@ class _PeopleListPageState extends State<PeopleListPage> {
       onRefresh: _load,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: AiCardRow.listPadding,
         itemCount: _people.length,
-        separatorBuilder: (_, _) => const SizedBox(height: AiSpace.s1),
+        separatorBuilder: (_, _) => const SizedBox(height: AiCardRow.gap),
         itemBuilder: (context, index) {
           final person = _people[index];
           return _PersonCard(
@@ -427,8 +427,7 @@ class _PersonCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+        child: AiCardRow.frame(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -551,13 +550,13 @@ class _SkeletonList extends StatelessWidget {
       ),
     );
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: AiCardRow.listPadding,
       children: [
         for (var i = 0; i < 4; i += 1)
           Padding(
-            padding: const EdgeInsets.only(bottom: AiSpace.s1),
+            padding: const EdgeInsets.only(bottom: AiCardRow.gap),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+              padding: AiCardRow.padding,
               decoration: BoxDecoration(
                 color: scheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(AiRadius.card),

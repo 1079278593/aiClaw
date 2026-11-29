@@ -133,7 +133,6 @@ class _ShellPageState extends State<ShellPage> {
   @override
   void initState() {
     super.initState();
-    _restore();
     _loadWidths();
   }
 
@@ -163,20 +162,6 @@ class _ShellPageState extends State<ShellPage> {
     await prefs.setDouble('ipad-doc-width', _docWidth);
     await prefs.setDouble('ipad-chat-width', _chatWidth);
     await prefs.setDouble('ipad-side-width', _sideWidth);
-  }
-
-  Future<void> _restore() async {
-    try {
-      await widget.controller.refreshSessions();
-      final lastId = await widget.controller.lastActiveSessionId();
-      if (!mounted || lastId == null) return;
-      final exists = widget.controller.sessions.any((session) => session.id == lastId);
-      if (exists && widget.controller.machine.currentSessionId == null) {
-        widget.controller.openSession(lastId);
-      }
-    } on ApiException {
-      // 会话页自己展示错误。
-    }
   }
 
   @override
@@ -441,7 +426,7 @@ class _ShellPageState extends State<ShellPage> {
   }
 
   Widget _sessionSidebar({required bool push}) {
-    return SessionListPage(controller: widget.controller, pushChat: push, restoreLast: false);
+    return SessionListPage(controller: widget.controller, pushChat: push);
   }
 
   Widget _chatOrEmpty({bool showHistory = false, PersonConsult? consult}) {
@@ -502,7 +487,7 @@ class _ShellPageState extends State<ShellPage> {
       builder: (context) {
         return FractionallySizedBox(
           heightFactor: 0.75,
-          child: SessionListPage(controller: widget.controller, pushChat: false, restoreLast: false),
+          child: SessionListPage(controller: widget.controller, pushChat: false),
         );
       },
     );

@@ -30,6 +30,41 @@ abstract final class AiSpace {
   static const s4 = 32.0;
 }
 
+/// 列表里的卡片行：聊天 / 人物 / 心得 / 文档四个首页共用一套。
+///
+/// 这些页面以前各写各的：聊天内边距 12/12/4/12、间距 8，人物 12/12/10/12、
+/// 间距 8、列表顶部 4，文档行 12/10/8/10、间距 2，心得文件夹又自带一层
+/// 展开位的 20 宽空槽。结果同一屏里卡片高低、留白、贴边全不一样，
+/// 换页就像换了一个 App。这里把「内边距、间距、最小高度」收成一份，
+/// 新页面只能引用，不要写裸值。
+///
+/// 最小高度 64 的来历：名字 `titleSmall` + 摘要 `bodySmall` 两行约 39，
+/// 加上下各 12 的内边距正好 63，取到 8 点网格的 64。信息更少的一行卡片
+/// （文件夹、文档目录）也补到 64，这样相邻两张卡不会一高一矮。
+abstract final class AiCardRow {
+  /// 卡片内边距。左右 12 让图标与页面留白对齐；上下 12 是 8 点网格上最松的一档。
+  static const padding = EdgeInsets.fromLTRB(12, 12, 12, 12);
+
+  /// 卡片之间的间距。
+  static const gap = AiSpace.s1;
+
+  /// 列表容器的内边距：左右 16、顶部 8、底部 24。
+  static const listPadding = EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s3);
+
+  /// 卡片最小高度（含内边距）。
+  static const minHeight = 64.0;
+
+  /// 卡片底色、圆角之外的那层「最小高度 + 内边距」外壳。
+  ///
+  /// 直接用这个包住内容，不要在页面里再拼一遍 `ConstrainedBox` + `Padding`。
+  static Widget frame({required Widget child}) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: minHeight),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
 /// [ColorScheme] 没有槽位、但两端都需要的那几个角色（design/02 角色槽位表里
 /// 标了「无」的行）。
 ///

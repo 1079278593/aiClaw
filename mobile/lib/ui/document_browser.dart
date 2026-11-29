@@ -151,6 +151,7 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
           icon: Icons.menu_book_outlined,
           title: base.name,
           subtitle: base.description,
+          count: base.fileCount,
           onTap: () => _open('knowledge_base/${base.name}', directory: true),
         ));
       }
@@ -175,24 +176,31 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
         rows.add(_row(
           icon: directory ? Icons.folder_outlined : Icons.description_outlined,
           title: entry.name,
+          count: directory ? entry.count : null,
           onTap: () => _open(entry.path, directory: directory),
           chevron: directory,
         ));
       }
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s3),
+      // 和聊天 / 人物 / 心得同一套：左右 16、顶部 8、底部 24、卡片间距 8。
+      // 原来是间距 2，四类列表里只有这里贴成一摞，看着像另一个页面。
+      padding: AiCardRow.listPadding,
       itemCount: rows.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 2),
+      separatorBuilder: (_, _) => const SizedBox(height: AiCardRow.gap),
       itemBuilder: (context, index) => rows[index],
     );
   }
 
-  /// 一行文件 / 目录。目录带 ›，文件不带——文件点开是阅读器，不是一个层级。
+  /// 一行文件 / 目录。目录带 › 和篇数，文件不带——文件点开是阅读器，不是一个层级。
+  ///
+  /// 篇数参照心得文件夹：右侧小号灰字 + 等宽数字，后面才是箭头。深度浅的
+  /// 目录（知识库根下的库）也走同一个 `_row`，所以四种列表行的节奏一致。
   Widget _row({
     required IconData icon,
     required String title,
     String? subtitle,
+    int? count,
     required VoidCallback onTap,
     bool chevron = true,
   }) {
@@ -204,8 +212,7 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        child: AiCardRow.frame(
           child: Row(
             children: [
               Icon(icon, size: 20, color: scheme.onSurfaceVariant),
@@ -213,12 +220,14 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
                         color: scheme.onSurface,
                       ),
                     ),
@@ -236,7 +245,20 @@ class _DocumentBrowserState extends State<DocumentBrowser> {
                   ],
                 ),
               ),
-              if (chevron) Icon(Icons.chevron_right, size: 18, color: scheme.outline),
+              if (count != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '$count',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: AiTokens.of(context).muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+              if (chevron) ...[
+                const SizedBox(width: 2),
+                Icon(Icons.chevron_right, size: 18, color: scheme.outline),
+              ],
             ],
           ),
         ),

@@ -18,7 +18,8 @@ void main() {
 
     expect(find.text('读书笔记'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
-    expect(find.byIcon(Icons.folder), findsOneWidget);
+    // 线条风格图标：和人物 / 文档列表的图标一套，不用填充的实心文件夹。
+    expect(find.byIcon(Icons.folder_outlined), findsOneWidget);
     expect(find.byIcon(Icons.chevron_right), findsOneWidget);
     // 没有子文件夹时不显示展开箭头
     expect(find.byIcon(Icons.keyboard_arrow_right), findsNothing);

@@ -12,11 +12,9 @@ class SessionListPage extends StatefulWidget {
     super.key,
     required this.controller,
     this.pushChat = true,
-    this.restoreLast = true,
   });
   final AppController controller;
   final bool pushChat;
-  final bool restoreLast;
 
   @override
   State<SessionListPage> createState() => _SessionListPageState();
@@ -24,7 +22,6 @@ class SessionListPage extends StatefulWidget {
 
 class _SessionListPageState extends State<SessionListPage> {
   String? _error;
-  bool _restored = false;
 
   @override
   void initState() {
@@ -35,12 +32,6 @@ class _SessionListPageState extends State<SessionListPage> {
   Future<void> _load() async {
     try {
       await widget.controller.refreshSessions();
-      if (!mounted || _restored || !widget.restoreLast) return;
-      _restored = true;
-      final lastId = await widget.controller.lastActiveSessionId();
-      if (!mounted || lastId == null) return;
-      final exists = widget.controller.sessions.any((session) => session.id == lastId);
-      if (exists) _open(lastId);
     } on ApiException catch (error) {
       if (!mounted || error.unauthorized) return;
       setState(() => _error = error.message);
@@ -176,12 +167,11 @@ class _SessionListPageState extends State<SessionListPage> {
             }
             return ListView.separated(
               physics: const AlwaysScrollableScrollPhysics(),
-              // 卡片间距 8、页面左右 16、上下 8 / 24：和人物首页同一套
-              // （design/03 卡片行的取舍：内边距 12，卡片间距 8）。
-              // 原来是 2，卡片几乎贴在一起，「一条一条」读不出来。
-              padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s3),
+              // 卡片行统一规格：内边距 12、卡片间距 8、列表左右 16 / 上下 8、24
+              // （`AiCardRow`）。和人物首页逐像素一致，换了页不该换一种节奏。
+              padding: AiCardRow.listPadding,
               itemCount: sessions.length,
-              separatorBuilder: (_, _) => const SizedBox(height: AiSpace.s1),
+              separatorBuilder: (_, _) => const SizedBox(height: AiCardRow.gap),
               itemBuilder: (context, index) {
                 final session = sessions[index];
                 return _SessionRow(
@@ -230,8 +220,7 @@ class _SessionRow extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+        child: AiCardRow.frame(
           child: Row(
             children: [
               Expanded(
@@ -260,18 +249,26 @@ class _SessionRow extends StatelessWidget {
                   ],
                 ),
               ),
-              PopupMenuButton<String>(
-                tooltip: '更多',
-                iconColor: AiTokens.of(context).muted,
-                padding: EdgeInsets.zero,
-                onSelected: (value) {
-                  if (value == 'rename') onRename();
-                  if (value == 'delete') onDelete();
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'rename', child: Text('重命名')),
-                  PopupMenuItem(value: 'delete', child: Text('删除')),
-                ],
+              // 菜单必须压到 28：默认的 48 触摸区会把整张卡撑到 72 高，
+              // 而同一个人物卡片只有 63。高度不一致不是字体的问题，是这里。
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: PopupMenuButton<String>(
+                  tooltip: '更多',
+                  iconSize: 18,
+                  iconColor: AiTokens.of(context).muted,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                  onSelected: (value) {
+                    if (value == 'rename') onRename();
+                    if (value == 'delete') onDelete();
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'rename', child: Text('重命名')),
+                    PopupMenuItem(value: 'delete', child: Text('删除')),
+                  ],
+                ),
               ),
             ],
           ),

@@ -17,7 +17,41 @@ export type DocBrowserEntry = {
   name: string;
   path: string;
   kind: "file" | "directory";
+  /**
+   * 目录里有多少篇可打开的正文（递归统计，跳过 `_index.md` 这类系统元数据）。
+   *
+   * 移动端「目录」列表要在行尾显示数量，和心得文件夹一致——否则用户在手机上
+   * 完全看不出这个目录是空壳还是装着十几篇笔记，只能一层层点进去试。
+   * 文件不带这个字段。
+   */
+  count?: number;
 };
+
+/** 统计目录下的正文篇数。加了两道闸，避免一个巨型知识库把列表拖慢。 */
+const MAX_COUNT_DEPTH = 6;
+const MAX_COUNT_FILES = 2000;
+
+async function countDocsInDirectory(absolutePath: string, depth = 0): Promise<number> {
+  if (depth > MAX_COUNT_DEPTH) return 0;
+  let entries;
+  try {
+    entries = await readdir(absolutePath, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let total = 0;
+  for (const entry of entries) {
+    if (isSystemMetaFile(entry.name)) continue;
+    if (entry.isFile()) {
+      total += 1;
+    } else if (entry.isDirectory()) {
+      total += await countDocsInDirectory(`${absolutePath}/${entry.name}`, depth + 1);
+    }
+    // 大库只数到上限为止：数量本来就是个规模提示，不需要精确到千位。
+    if (total >= MAX_COUNT_FILES) return MAX_COUNT_FILES;
+  }
+  return total;
+}
 
 /**
  * 文档浏览器服务的根：`knowledge_base` 是主文档库，`distill` 是只读派生物。
@@ -58,11 +92,17 @@ async function listTriliumEntries(inputPath: string, config: Config): Promise<{ 
   const noteId = triliumNoteIdFromBrowserPath(relativePath);
   const notes = await client.listChildren(noteId);
   const entries = notes
-    .map((note) => ({
-      name: note.title || note.noteId,
-      path: triliumChildBrowserPath(relativePath, note.noteId),
-      kind: triliumNoteKind(note),
-    }))
+    .map((note) => {
+      const kind = triliumNoteKind(note);
+      return {
+        name: note.title || note.noteId,
+        path: triliumChildBrowserPath(relativePath, note.noteId),
+        kind,
+        // Trilium 的递归计数要走 N 次 HTTP，这里只给直接子节点数：
+        // 足够回答「这个节点下面有没有东西」，不值得为精确值拖慢整页。
+        ...(kind === "directory" ? { count: note.childNoteIds?.length ?? 0 } : {}),
+      };
+    })
     .sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, "zh-CN") : a.kind === "directory" ? -1 : 1);
   return { path: relativePath, entries };
 }
@@ -92,16 +132,22 @@ export async function listDocBrowserEntries(inputPath: string, config: Config): 
     return listTriliumEntries(inputPath, config);
   }
   const { relativePath, absolutePath } = resolveDocBrowserPath(inputPath);
-  const entries = (await readdir(absolutePath, { withFileTypes: true }))
+  const raw = (await readdir(absolutePath, { withFileTypes: true }))
     // `_index.md` 是系统元数据，不属于用户内容（plan §13.2 第 8 条）。
     .filter((entry) => !isSystemMetaFile(entry.name))
-    .filter((entry) => entry.isDirectory() || entry.isFile())
-    .map((entry) => ({
+    .filter((entry) => entry.isDirectory() || entry.isFile());
+  const entries: DocBrowserEntry[] = [];
+  for (const entry of raw) {
+    const isDirectory = entry.isDirectory();
+    entries.push({
       name: entry.name,
       path: `${relativePath}/${entry.name}`.replaceAll("\\", "/"),
-      kind: entry.isDirectory() ? ("directory" as const) : ("file" as const),
-    }))
-    .sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, "zh-CN") : a.kind === "directory" ? -1 : 1);
+      kind: isDirectory ? "directory" : "file",
+      // 目录带递归篇数，文件不带：手机上「目录」列表靠这个数量判断值不值得点进去。
+      ...(isDirectory ? { count: await countDocsInDirectory(`${absolutePath}/${entry.name}`) } : {}),
+    });
+  }
+  entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, "zh-CN") : a.kind === "directory" ? -1 : 1);
   return { path: relativePath, entries };
 }
 
