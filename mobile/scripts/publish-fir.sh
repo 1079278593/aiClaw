@@ -92,20 +92,17 @@ FIR_APP_NAME="${FIR_APP_NAME:-aiClaw}"
 IOS_BUNDLE_ID="${IOS_BUNDLE_ID:-com.aiclaw.aiclawMobile}"
 IOS_EXPORT_METHOD="${IOS_EXPORT_METHOD:-ad-hoc}"
 
-if ! command -v flutter >/dev/null 2>&1; then
-  echo "错误: 找不到 flutter，请把 Flutter SDK 加入 PATH。" >&2
-  exit 1
-fi
-
-# Xcode 许可证 + 签名证书都要在打包前拦下。
+# 打包前的工具链预检。
 #
-# 这两件事的共同点：**只有真正开始构建才会报**，而 `flutter build ipa`
-# 在导出失败时退出码仍然是 0。于是表现为「终端刷了一堆字然后说进程已完成」，
-# 用户完全看不出到底发没发。提到最前面，一条命令说清缺什么。
+# 关键点：**本机 git / xcrun / python3 都是被同一把 Xcode 许可证锁住的入口**。
+# 许可证未同意时它们统一返回 69 且输出那段条款，于是各种奇怪现象：
+#   - python3 失败 → 表现为「解析 pubspec.yaml 版本失败」，像是文件坏了；
+#   - git 失败     → 表现为「工作区是干净的」，直接跳过提交；
+#   - xcodebuild   → 表现为「构建失败」，看不出原因。
+# 所以在做任何事之前先探一次 python3，把真正的原因一条说清。
 preflight_xcode_license() {
   local out
-  # 只探 xcrun：它是最轻的那个入口，flock 检查在它之前。
-  if out="$(/usr/bin/xcrun --sdk iphoneos --show-sdk-path 2>&1)"; then
+  if out="$(python3 -c 'pass' 2>&1)"; then
     return 0
   fi
   if printf '%s' "$out" | grep -q "have not agreed to the Xcode license"; then
@@ -117,13 +114,23 @@ preflight_xcode_license() {
     echo "      想跳过交互全文直接同意：" >&2
     echo "        sudo xcodebuild -license accept" >&2
     echo "" >&2
-    echo "      代价说明：同一把锁也在 git、xcrun、clang 上生效，" >&2
-    echo "      所以不止发版，提交和推送都会被它拦住。" >&2
+    echo "      注意这不是只有打包才受影响：本机 git 和 python3 都挂在同一把锁上，" >&2
+    echo "      所以提交、推送、版本号解析会一起失效。" >&2
     exit 1
   fi
-  echo "错误: Xcode 工具链不可用：$out" >&2
+  echo "错误: python3 不可用：$out" >&2
+  echo "      macOS 可执行：xcode-select --install" >&2
   exit 1
 }
+
+if ! command -v flutter >/dev/null 2>&1; then
+  echo "错误: 找不到 flutter，请把 Flutter SDK 加入 PATH。" >&2
+  exit 1
+fi
+
+# 放在所有 python3 调用之前：版本号解析本身就是用 python3 算的，
+# 许可证没同意时会在那里先炸，报出误导性的「解析 pubspec.yaml 失败」。
+preflight_xcode_license
 
 read_version() {
   local pubspec="$ROOT/pubspec.yaml"
