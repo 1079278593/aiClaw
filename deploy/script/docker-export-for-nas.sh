@@ -135,11 +135,33 @@ else
   esac
 fi
 
+# 取这次要写进镜像的提交号。
+#
+# 注意 `git rev-parse` 在 Xcode 许可证未同意时返回 69 且**没有任何输出**。
+# 原来的写法是 `... || echo no-git`，于是静默写进镜像的是 `no-git`——
+# 线上再也查不到这个镜像是哪份代码构建的（实测 NAS 上确实是这样）。
+# 提交号是排查线上问题的唯一线索，宁可让发版停下，也不要发布一个查不到来源的镜像。
+git_commit_or_abort() {
+  local out
+  if out="$(git -C "$ROOT" rev-parse --short HEAD 2>&1)"; then
+    printf '%s' "$out"
+    return 0
+  fi
+  {
+    echo "[export] ERROR: 取不到 git 提交号，镜像里会写 no-git，拒绝继续。"
+    echo "         git rev-parse 输出：${out}"
+    echo ""
+    echo "         若是 Xcode 许可证未同意，执行一次即可："
+    echo "           sudo xcodebuild -license"
+  } >&2
+  exit 1
+}
+
 n=0
 [[ -f "$BUILD_NUMBER_FILE" ]] && n="$(<"$BUILD_NUMBER_FILE")"
 n=$((n + 1))
 echo "$n" >"$BUILD_NUMBER_FILE"
-commit="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo no-git)"
+commit="$(git_commit_or_abort)"
 echo "[export] build=${n} commit=${commit} image=${IMAGE_NAME} platform=${PLATFORM:-native}"
 
 # 选基础镜像：本地固化优先。只有本地没有时才走网络，并明确告诉用户。

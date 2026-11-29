@@ -20,9 +20,6 @@ source "${ROOT}/mobile/scripts/_fir-shell-env.sh"
 
 fail() {
   echo "[release] ERROR: $*" >&2
-  # 中途退出也要给三条结论：用户最想知道的是「哪些发了、哪些没发」，
-  # 而不是往回翻几十行日志去还原。
-  print_report
   exit 1
 }
 
@@ -82,39 +79,63 @@ EOF
 }
 
 # 三条最终状态。中途无论从哪退出都打，用户只需要看这一段。
+REPORT_ALL="未完成"
 REPORT_NAS="未执行"
 REPORT_FIR="未执行"
 REPORT_GIT="未执行"
 
 print_report() {
-  echo ""
-  echo "========== 发布结果 =========="
-  echo "  NAS : ${REPORT_NAS}"
-  echo "  fir : ${REPORT_FIR}"
-  echo "  Git : ${REPORT_GIT}"
-  echo "=============================="
+  # 只在跨多处状态的流程里打（全部 / 只提交）；
+  # 其余菜单只做一件事，多打两行「未执行」反而误导。
+  [[ "${REPORT_ENABLED:-0}" == "1" ]] || return 0
+  # 一律走 stderr：这些文本绝不会被 `$(...)` 捞去当参数用。
+  {
+    echo ""
+    echo "========== 发布结果 =========="
+    echo "  整体: ${REPORT_ALL}"
+    echo "  NAS : ${REPORT_NAS}"
+    echo "  fir : ${REPORT_FIR}"
+    echo "  Git : ${REPORT_GIT}"
+    echo "=============================="
+  } >&2
 }
+
+# 挂在 EXIT 上而不是写在最后一行：中途 fail、被 Ctrl-C、set -e 触发
+# 都会直接退出，写在末尾的报告就永远打不出来——而中途退出恰恰是最需要
+# 知道「哪些发了、哪些没发」的时候。
+REPORT_ENABLED=0
+trap 'print_report' EXIT
 
 ask_message() {
   local message
-  read -r -p "提交说明: " message
-  [[ -n "$message" ]] || fail "提交说明不能为空"
+  # 必须把提示和错误都走 stderr：本函数在 `$(...)` 里调用，任何打到
+  # stdout 的文字都会变成提交说明的一部分。（实测踩过：空说明时
+  # 状态表被当成 commit message 提交了。）
+  read -r -p "提交说明: " message >&2 || true
+  [[ -n "$message" ]] || return 1
   printf '%s' "$message"
 }
 
 commit_with() {
   local message="$1"
+  [[ -n "$message" ]] || fail "提交说明不能为空"
   if ! dirty; then
     echo "[release] 没有需要提交的改动。"
     return 0
   fi
   git add -A
-  git commit -m "$message"
+  # git commit 在许可证阻断时也会失败且不输出，别让它静默通过。
+  git commit -m "$message" || fail "git commit 失败，见上方 git 的输出"
 }
 
 push_github() {
   apply_github_proxy
-  command -v gh >/dev/null 2>&1 || fail "未找到 gh，无法向 GitHub 认证"
+  # 用 return 而不是 fail：fail 会 exit，而本函数在 `if push_github; then`
+  # 的判定位置被调用，那里 exit 会让轨迹变得难追。return 由调用处处理。
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "[release] ERROR: 未找到 gh，无法向 GitHub 认证" >&2
+    return 1
+  fi
   local -a cmd=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push)
   if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
     cmd+=(-u aiClaw HEAD)
@@ -183,17 +204,39 @@ publish_fir_soft() {
 
 commit_and_push() {
   local message="$1"
+  [[ -n "$message" ]] || fail "提交说明不能为空"
   commit_with "$message"
   echo "[release] 推到 GitHub…"
   push_github
+  REPORT_GIT="已推送（$(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)）"
+  REPORT_ALL="完成"
+}
+
+# 发版前先确认 git 真的能工作。
+#
+# `git status` 在使用者未同意 Xcode 许可证时返回 69 且 stdout 为空，
+# 与「工作区干净」在输出上无法区分（见 `dirty`）。更糟的是
+# `git commit` 也会失败而不报错，于是一路走到最后「看起来完成了」。
+preflight_git() {
+  command -v git >/dev/null 2>&1 || fail "未找到 git。"
+  local out
+  if ! out="$(git status --porcelain 2>&1)"; then
+    if printf '%s' "$out" | grep -q "have not agreed to the Xcode license"; then
+      fail "$(git_unavailable_hint)"
+    fi
+    fail "git 不可用：${out}"
+  fi
 }
 
 run_all() {
   local message=""
-  # 先校验环境，再提交：否则 Docker 没开时只做完「提交」这一半。
+  # 环境检查全部提到提交之前：否则 Docker / git 没准备好时只做完「提交」这一半。
+  preflight_git
   preflight_nas
   if dirty; then
-    message="$(ask_message)"
+    # 不用 `$(ask_message)`：命令替换里 fail 的 exit 只退出子 shell，
+    # 空说明会被当成提交信息一路用下去（实测把状态表当成了 commit message）。
+    message="$(ask_message)" || fail "提交说明不能为空"
     commit_with "$message"
   else
     echo "[release] 工作区是干净的，先发版，再提交发版号。"
@@ -208,15 +251,15 @@ run_all() {
     commit_with "记录发版：服务 ${build}，App ${app}"
   fi
   echo "[release] 推到 GitHub…"
-  if push_github; then
-    local branch commit
-    branch="$(git rev-parse --abbrev-ref HEAD)"
-    commit="$(git rev-parse --short HEAD)"
-    REPORT_GIT="已推送（${branch} @ ${commit}）"
-  else
+  local branch commit
+  branch="$(git rev-parse --abbrev-ref HEAD)"
+  if ! push_github; then
     REPORT_GIT="推送失败（本地已提交，远端未更新）"
     fail "推送 GitHub 失败"
   fi
+  commit="$(git rev-parse --short HEAD)"
+  REPORT_GIT="已推送（${branch} @ ${commit}）"
+  REPORT_ALL="完成"
 }
 
 choice="${1:-}"
@@ -235,15 +278,21 @@ if [[ -z "$choice" ]]; then
 fi
 
 case "$choice" in
-  1|--all) run_all ;;
+  1|--all) REPORT_ENABLED=1; run_all ;;
   2|--nas) publish_nas_menu ;;
   3|--fir) publish_fir "更新" ;;
   4|--git)
+    REPORT_ENABLED=1
+    preflight_git
+    message=""
     if dirty; then
-      commit_and_push "$(ask_message)"
+      message="$(ask_message)" || fail "提交说明不能为空"
+      commit_and_push "$message"
     else
       echo "[release] 没有需要提交的改动，只推送已有提交。"
-      push_github
+      push_github || fail "推送 GitHub 失败"
+      REPORT_GIT="已推送（$(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)）"
+      REPORT_ALL="完成"
     fi
     ;;
   0) echo "[release] 已取消"; exit 0 ;;
@@ -251,7 +300,3 @@ case "$choice" in
 esac
 
 echo "[release] 完成。"
-# 只在「全部」流程打印三条状态：其余菜单只做一件事，不需要对照表。
-if [[ "$choice" == "1" || "$choice" == "--all" ]]; then
-  print_report
-fi
