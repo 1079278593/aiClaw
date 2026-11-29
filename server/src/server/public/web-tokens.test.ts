@@ -212,4 +212,24 @@ describe("Web 主题 token", () => {
     const leaked = selectors.filter((sel) => !allowed.test(sel));
     expect(leaked, "tokens.css 里混入了组件样式").toEqual([]);
   });
+
+  it("整页骨架：body 必须是横向 flex 容器", () => {
+    // 左中右三栏靠 body 的 flex 横排 + 各自滚动。
+    // 这三条原先只写在 tokens.css 里（那份文件本该只放变量），
+    // 清理那段时必须整段迁走。漏掉就会让三栏退化成上下堆叠，
+    // 页面高度被内容撑到几千像素——这个错误真实发生过一次。
+    const source = stripComments(css["product.css"]);
+    const blocks = [...source.matchAll(/(?:^|\n)body\s*\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(blocks.length, "product.css 里应有 body 规则").toBeGreaterThan(0);
+    const merged = blocks.join("\n");
+    expect(merged, "body 缺 display: flex，三栏会垂直堆叠").toMatch(/display:\s*flex/);
+    expect(merged, "body 缺 height: 100vh，各栏撑不满视口").toMatch(/height:\s*100vh/);
+    expect(merged, "body 缺 overflow: hidden，整页会出现外层滚动条").toMatch(/overflow:\s*hidden/);
+
+    // 三栏自身要能横向排开、固定宽度，不参与拉伸。
+    // 宽度走变量（--sidebar-expanded-width）比写死更对，这里只要求 flex 是「不伸不长」。
+    const sidebar = /#sidebar\s*\{([^}]*)\}/.exec(source);
+    expect(sidebar, "#sidebar 应有独立规则").not.toBeNull();
+    expect(sidebar![1], "#sidebar 的 flex 应固定宽度、不参与伸缩").toMatch(/flex:\s*0 0/);
+  });
 });

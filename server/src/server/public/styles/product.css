@@ -90,6 +90,12 @@ body {
   min-width: 0;
   background: var(--bg);
   color: var(--text);
+  /* 左中右三栏的骨架就在这三行：整页是一行 flex 容器，
+     各栏靠 flex 横向排开并各自滚动。这三条原先只写在 tokens.css 里，
+     删那段时必须整段迁过来，否则三栏会退化成上下堆叠。 */
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
 }
 
 button,
