@@ -97,6 +97,34 @@ if ! command -v flutter >/dev/null 2>&1; then
   exit 1
 fi
 
+# Xcode 许可证 + 签名证书都要在打包前拦下。
+#
+# 这两件事的共同点：**只有真正开始构建才会报**，而 `flutter build ipa`
+# 在导出失败时退出码仍然是 0。于是表现为「终端刷了一堆字然后说进程已完成」，
+# 用户完全看不出到底发没发。提到最前面，一条命令说清缺什么。
+preflight_xcode_license() {
+  local out
+  # 只探 xcrun：它是最轻的那个入口，flock 检查在它之前。
+  if out="$(/usr/bin/xcrun --sdk iphoneos --show-sdk-path 2>&1)"; then
+    return 0
+  fi
+  if printf '%s' "$out" | grep -q "have not agreed to the Xcode license"; then
+    echo "错误: 未同意 Xcode 许可证，iOS 打包无法开始（不是代码问题）。" >&2
+    echo "" >&2
+    echo "      先在一个终端里执行一次，按空格翻页、输入 agree：" >&2
+    echo "        sudo xcodebuild -license" >&2
+    echo "" >&2
+    echo "      想跳过交互全文直接同意：" >&2
+    echo "        sudo xcodebuild -license accept" >&2
+    echo "" >&2
+    echo "      代价说明：同一把锁也在 git、xcrun、clang 上生效，" >&2
+    echo "      所以不止发版，提交和推送都会被它拦住。" >&2
+    exit 1
+  fi
+  echo "错误: Xcode 工具链不可用：$out" >&2
+  exit 1
+}
+
 read_version() {
   local pubspec="$ROOT/pubspec.yaml"
   local line ver_name ver_code
@@ -267,6 +295,8 @@ PY
   fi
 }
 
+# 合并双份日志（stdout + stderr），否则 Xcode 许可证这类提示只走 stderr，
+# 会被这里吞掉，最后只剩一段没有任何信息的「构建失败」。
 build_ios() {
   local -a ver_args
   ver_args=($(flutter_build_version_args))
@@ -274,7 +304,16 @@ build_ios() {
   # 残留的旧 IPA 会被 `find_ipa` 当成这次的产物。删掉之后，失败就一定找不到包。
   rm -rf "$ROOT/build/ios/ipa"
   echo "→ flutter build ipa --export-method=$IOS_EXPORT_METHOD ${ver_args[*]}"
-  (cd "$ROOT" && flutter pub get && flutter build ipa --export-method="$IOS_EXPORT_METHOD" "${ver_args[@]}")
+  local log
+  # 合并 stdout + stderr 再一起判断：Xcode 许可证这类提示只走 stderr，
+  # 单独吞掉会只剩一句没有任何信息的「失败」。
+  if ! log="$(cd "$ROOT" && flutter pub get 2>&1 && flutter build ipa --export-method="$IOS_EXPORT_METHOD" "${ver_args[@]}" 2>&1)"; then
+    printf '%s\n' "$log"
+    echo "错误: flutter build ipa 失败（完整输出见上）。" >&2
+    return 1
+  fi
+  # 成功时只回显尾部：完整日志没有价值，刷屏反而盖住结论。
+  printf '%s\n' "$log" | tail -5
 }
 
 # 打包之前先确认本机有分发证书。
@@ -313,9 +352,13 @@ preflight_ios_signing() {
 
 find_ipa() {
   local ipa_dir="$ROOT/build/ios/ipa"
-  local ipa
-  ipa="$(find "$ipa_dir" -maxdepth 1 -name '*.ipa' 2>/dev/null | head -1)"
-  echo "$ipa"
+  if [[ ! -d "$ipa_dir" ]]; then
+    return 0
+  fi
+  # 必须吞掉退出码：`set -e` 下若 find 返回非零（目录刚被 rm 掉、权限问题），
+  # 调用处 `IPA="$(find_ipa)"` 会让整个脚本直接退出且**一句错话都不打**。
+  # 之前就是这样：构建失败后终端只剩「进程已完成」，看不出到底发没发。
+  find "$ipa_dir" -maxdepth 1 -name '*.ipa' 2>/dev/null | head -1 || true
 }
 
 # 断言这个 IPA 确实是本次刚构建的，且版本号对得上。
@@ -409,6 +452,7 @@ if [[ "$PLATFORM" == "ios" || "$PLATFORM" == "all" ]]; then
     echo "提示: 本项目不发布 Android，--all 按 --ios 处理。"
   fi
   if [[ "$SKIP_BUILD" -eq 0 ]]; then
+    preflight_xcode_license
     preflight_ios_signing
     build_ios
   fi

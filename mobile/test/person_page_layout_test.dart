@@ -91,10 +91,17 @@ Future<void> _pump(WidgetTester tester, AppController controller, {Size size = c
 /// 打开右侧抽屉。手机版没有页签行，导航与会话列表都在这里。
 /// 顶栏按钮的图标和文字都跟着当前页变，所以按「当前页」的名称去点。
 ///
+/// 对话页的顶栏只留图标（中间要留给会话标题），所以那里按图标点。
+///
 /// 不用 `pumpAndSettle`：对话页在测试环境里连不上服务端，顶栏下面挂着一条
 /// 永不停止的进度条，settle 永远等不完。抽屉动画 246ms，给 300ms 足够。
 Future<void> _openDrawer(WidgetTester tester, {String pane = '原文'}) async {
-  await tester.tap(find.widgetWithText(TextButton, pane));
+  if (pane == '对话') {
+    // 对话页的页切换按钮只有图标，用当前页的图标定位。
+    await tester.tap(find.byIcon(Icons.forum_outlined).last);
+  } else {
+    await tester.tap(find.widgetWithText(TextButton, pane));
+  }
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 320));
 }
@@ -195,7 +202,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('新建对话会切到对话页，并显示会话名与列表入口', (tester) async {
+  testWidgets('新建对话会切到对话页，顶栏是返回+人名，标题居中', (tester) async {
     final api = _Api();
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
@@ -206,11 +213,40 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(api.created, 1);
-    expect(find.text('列表'), findsOneWidget);
+    // 旧的「列表」按钮已经去掉，不再在导航栏下面叠一行。
+    expect(find.text('列表'), findsNothing);
+    // 导航栏左侧是「返回 + 人物名」，中间是会话标题。
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    expect(find.text('阿宁'), findsWidgets);
+    expect(find.text('新对话'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('点抽屉里的会话进入对话页', (tester) async {
+  testWidgets('对话页顶栏在 320 宽也能放下：返回+人名、居中标题、页按钮', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller, size: const Size(320, 640));
+    await _openDrawer(tester);
+    await tester.tap(find.text('很长的对话名称用来挤压窄屏布局'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 顶栏里三样东西都在，且没有溢出：标题被 Ellipsis 截断而不是撑破。
+    final appBar = tester.widget<AppBar>(find.byType(AppBar).first);
+    expect(appBar.title, isNotNull);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    final titleText = tester.widget<Text>(
+      find.text('很长的对话名称用来挤压窄屏布局').first,
+    );
+    expect(titleText.overflow, TextOverflow.ellipsis);
+    // 输入行里「更多 + 发送」两个按钮都在，且输入框仍有可用宽度。
+    expect(find.byIcon(Icons.more_horiz), findsOneWidget);
+    expect(find.byIcon(Icons.send), findsOneWidget);
+    expect(tester.getSize(find.byType(TextField).first).width, greaterThan(120),
+        reason: '窄屏下输入框被两个按钮挤得没有可用宽度');
+    expect(tester.takeException(), isNull, reason: '窄屏顶栏不应溢出');
+  });
+
+  testWidgets('点抽屉里的会话进入对话页，顶栏左移成返回+人名', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
     await _openDrawer(tester);
@@ -219,7 +255,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('列表'), findsOneWidget);
+    expect(find.text('列表'), findsNothing);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

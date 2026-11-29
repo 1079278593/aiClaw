@@ -130,6 +130,8 @@ class _PersonPageState extends State<PersonPage>
   Timer? _organizePoll;
   String? _chatId;
   List<SessionSummary> _chats = [];
+  /// 最近一次从运行时同步过来的对话标题，避免每帧都 rebuild。
+  String? _liveTitle;
   /// 抽屉要在 AppBar 的回调里打开，而 `State.context` 位于 Scaffold 之上，
   /// 拿不到它的 `ScaffoldState`，只能自己留一个 key。
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -206,6 +208,29 @@ class _PersonPageState extends State<PersonPage>
     // 阶段 2：一轮分析结束后，这一轮的用户原话已经进了 entries.jsonl。
     if (_wasStreaming && !streaming) _load();
     _wasStreaming = streaming;
+    _syncLiveTitle();
+  }
+
+  /// 把服务端就地推来的标题同步进本地会话列表和顶栏。
+  ///
+  /// 第一轮结束时服务端会起个名字，推一条 `sessionTitle`；不发这一笔的话，
+  /// 顶栏和列表要等到下次拉接口才变，用户会看到「新对话」一直挂着。
+  void _syncLiveTitle() {
+    final id = _chatId;
+    if (id == null) return;
+    final live = widget.controller.machine.runtimeOf(id).title;
+    if (live == null || live.isEmpty || live == _liveTitle) return;
+    _liveTitle = live;
+    if (!mounted) return;
+    setState(() {
+      _chats = [
+        for (final session in _chats)
+          if (session.id == id)
+            SessionSummary(id: session.id, title: live, updatedAt: session.updatedAt)
+          else
+            session,
+      ];
+    });
   }
 
   Future<void> _load() async {
@@ -711,35 +736,115 @@ class _PersonPageState extends State<PersonPage>
     }
   }
 
-  /// 对话页顶部：会话名 + 打开抽屉的「列表」入口。
-  Widget _chatHeader() {
-    var title = '';
+  /// 当前对话的标题。
+  ///
+  /// 优先读会话运行时里的 `title`：服务端在第一轮结束后会就地推一条
+  /// `sessionTitle`，列表和顶栏要跟着立刻变，不能等下一次拉接口。
+  /// 运行时还没有时退回本地列表，再没有就写「对话」。
+  String get _chatTitle {
+    final id = _chatId;
+    if (id != null) {
+      final live = widget.controller.machine.runtimeOf(id).title;
+      if (live != null && live.isNotEmpty) return live;
+    }
     for (final session in _chats) {
       if (session.id == _chatId) {
-        title = session.title;
-        break;
+        return session.title.isEmpty ? '对话' : session.title;
       }
     }
-    return Row(
-      children: [
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            title.isEmpty ? '对话' : title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleSmall,
+    return '对话';
+  }
+
+  /// 原文 / 摘要 / 档案三页的顶栏：左边人物名（点一下改名），右边当前页按钮。
+  AppBar _paneAppBar() {
+    return AppBar(
+      title: GestureDetector(onTap: _rename, child: Text(_name)),
+      actions: [_paneButton(), const SizedBox(width: 4)],
+    );
+  }
+
+  /// 对话页的顶栏。三种信息挤在一行里，优先级从高到低：
+  ///
+  /// 1. **左**：返回 + 人物名。你还知道自己在谁那儿，也能直接退出去。
+  /// 2. **中**：对话标题。这是这一页真正的内容标识，居中才认得出是哪一条。
+  /// 3. **右**：页切换按钮。顺带写着「对话」两个字，等于宣告当前在哪一页。
+  ///
+  /// 原来标题和「列表」按钮在导航栏下面又占了一整行，48pt 全用来重复
+  /// 一条已经在抽屉里列着的标题。现在那一行没了，内容区多出一屏对话。
+  AppBar _consultAppBar() {
+    return AppBar(
+      // 不用默认返回箭头：这里要的是「返回 + 人物名」，一个整体。
+      automaticallyImplyLeading: false,
+      leadingWidth: 0,
+      titleSpacing: 0,
+      title: Row(
+        children: [
+          _backWithName(),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _chatTitle,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
           ),
+        ],
+      ),
+      actions: [_paneButton(withLabel: false), const SizedBox(width: 4)],
+    );
+  }
+
+  /// `[←] 人物名`。返回箭头和名字连在一起，点哪里都是退出。
+  Widget _backWithName() {
+    return InkWell(
+      onTap: _closePerson,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 4, right: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.arrow_back, size: 20),
+            const SizedBox(width: 4),
+            // 名字太长时截断，但给一个下限：只留「…」看不出是谁。
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 96),
+              child: Text(
+                _name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ],
         ),
-        if (_chatId != null)
-          TextButton.icon(
-            onPressed: _openDrawer,
-            icon: const Icon(Icons.list, size: 18),
-            label: const Text('列表'),
-          )
-        else
-          TextButton(onPressed: _createChatAndOpen, child: const Text('新建对话')),
-      ],
+      ),
+    );
+  }
+
+  /// 「你现在在哪一页」的按钮，点开抽屉换页。
+  ///
+  /// 对话页里只留图标：导航栏中间已经有标题、左边有人物名，再挤一段文字
+  /// 会把标题压没。原文 / 摘要 / 档案三页空间宽裕，图文都留。
+  Widget _paneButton({bool withLabel = true}) {
+    final icon = Icon(personPaneIcon(_paneKey));
+    final style = TextButton.styleFrom(
+      foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    if (!withLabel) {
+      return IconButton(
+        onPressed: _openDrawer,
+        icon: icon,
+        tooltip: personPaneLabel(_paneKey),
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      );
+    }
+    return TextButton.icon(
+      onPressed: _openDrawer,
+      icon: icon,
+      label: Text(personPaneLabel(_paneKey)),
+      style: style,
     );
   }
 
@@ -784,22 +889,7 @@ class _PersonPageState extends State<PersonPage>
     }
     return Scaffold(
       key: _scaffoldKey,
-      appBar: AppBar(
-        title: GestureDetector(onTap: _rename, child: Text(_name)),
-        actions: [
-          // 图标和文字都跟着当前页变，等于把「你现在在哪一页」直接写在按钮上，
-          // 不用先点开抽屉才知道。
-          TextButton.icon(
-            onPressed: _openDrawer,
-            icon: Icon(personPaneIcon(_paneKey)),
-            label: Text(personPaneLabel(_paneKey)),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
+      appBar: _pane == PersonPane.consult ? _consultAppBar() : _paneAppBar(),
       endDrawer: Drawer(width: MediaQuery.sizeOf(context).width * 0.75, child: drawer),
       // 从右边缘往左滑拉出抽屉（手指从右侧划向左，和系统「返回」的从左往右相反）。
       // 默认热区只有 20，太窄不好触发，放宽到 56：系统手势会跟着手指走，
@@ -829,6 +919,23 @@ class _PersonPageState extends State<PersonPage>
     final scaffold = _scaffoldKey.currentState;
     if (scaffold == null || !scaffold.isEndDrawerOpen) return;
     scaffold.closeEndDrawer();
+  }
+
+  /// 退出这个人。嵌在宽屏中栏时没有可弹的路由，交给外面处理；
+  /// 单独一页时就是普通的返回。
+  void _closePerson() {
+    if (widget.embedded) {
+      // 宽屏是并排的，没有「返回上一页」这回事。
+      _closeDrawer();
+      return;
+    }
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.maybePop();
+      return;
+    }
+    // 作为根路由打开时（比如从外部深链进来），没有上一层可退。
+    // 此时不给按钮假装能返回，什么也不做，避免把唯一一页弹掉。
   }
 
   /// 宽屏上的四个页签。图标和名称与抽屉、顶栏按钮取自同一张表。
@@ -1252,7 +1359,6 @@ class _PersonPageState extends State<PersonPage>
       sessionId: sessionId,
       embedded: true,
       showAppBar: false,
-      header: _chatHeader(),
       consult: _currentConsult(),
       onOrganizeSent: () => _organizePending = true,
     );

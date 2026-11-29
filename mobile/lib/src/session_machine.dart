@@ -187,6 +187,13 @@ class SessionMachine {
       ));
       return;
     }
+    // 标题是会话级的，不属于某一次 run：它可能在 `chatEnd` 之后才由服务端
+    // 起好。所以走 `_acceptStream` 之前就处理，且不带 sequence 也认。
+    if (type == 'sessionTitle') {
+      final title = event['title'] as String?;
+      if (title != null && title.isNotEmpty) runtime.title = title;
+      return;
+    }
     if (!_acceptStream(runtime, event)) return;
     runtime.lastSequence = (event['sequence'] as num).toInt();
     final assistant = _assistantForRun(runtime, event['runId'] as String?);

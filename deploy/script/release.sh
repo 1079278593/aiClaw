@@ -20,6 +20,9 @@ source "${ROOT}/mobile/scripts/_fir-shell-env.sh"
 
 fail() {
   echo "[release] ERROR: $*" >&2
+  # 中途退出也要给三条结论：用户最想知道的是「哪些发了、哪些没发」，
+  # 而不是往回翻几十行日志去还原。
+  print_report
   exit 1
 }
 
@@ -49,7 +52,47 @@ apply_github_proxy() {
 }
 
 dirty() {
-  [[ -n "$(git status --porcelain)" ]]
+  local out
+  # git 本身失败时**绝不能**当成「工作区干净」：那会让 run_all 跳过提交、
+  # 直接发版，留下「发了版但代码没提交」的状态。实测 `git status` 在
+  # Xcode 许可证未同意时返回 69 且 stdout 为空，与「干净」无法区分。
+  if ! out="$(git status --porcelain 2>&1)"; then
+    # 报错信息里的人话提示，比原样抛一段 Xcode 条款有用。
+    if printf '%s' "$out" | grep -q "have not agreed to the Xcode license"; then
+      fail "$(git_unavailable_hint)"
+    fi
+    fail "git status 失败，无法判断工作区状态：${out}"
+  fi
+  [[ -n "$out" ]]
+}
+
+git_unavailable_hint() {
+  cat <<'EOF'
+Xcode 许可证未同意，git 现在无法工作（退出码 69、输出为空）。
+
+这会让「工作区是干净的」变成一个假判断，进而跳过提交、直接发版，
+所以这里直接中止，不做任何发布动作。
+
+修一次即可（同一个终端里执行，按空格翻页后输入 agree）：
+  sudo xcodebuild -license
+
+或直接同意全文：
+  sudo xcodebuild -license accept
+EOF
+}
+
+# 三条最终状态。中途无论从哪退出都打，用户只需要看这一段。
+REPORT_NAS="未执行"
+REPORT_FIR="未执行"
+REPORT_GIT="未执行"
+
+print_report() {
+  echo ""
+  echo "========== 发布结果 =========="
+  echo "  NAS : ${REPORT_NAS}"
+  echo "  fir : ${REPORT_FIR}"
+  echo "  Git : ${REPORT_GIT}"
+  echo "=============================="
 }
 
 ask_message() {
@@ -81,7 +124,15 @@ push_github() {
 
 publish_nas() {
   echo "[release] 发布到 NAS…"
-  "${ROOT}/deploy/script/docker-export-for-nas.sh" --quick
+  # --quick 自身会 SSEH 到 NAS 加载镜像并重启，退出码为 0 才算真的发出去。
+  if "${ROOT}/deploy/script/docker-export-for-nas.sh" --quick; then
+    local build
+    build="$(tr -d '[:space:]' < "${ROOT}/deploy/build.number" 2>/dev/null || echo '?')"
+    REPORT_NAS="成功（服务端镜像 build=${build}，NAS 已重启）"
+    return 0
+  fi
+  REPORT_NAS="失败（docker-export-for-nas 非零退出，NAS 未更新）"
+  fail "NAS 发布失败，已中止"
 }
 
 # 发版前的环境预检。
@@ -113,6 +164,23 @@ publish_fir() {
   )
 }
 
+# 发 fir 并**不因它失败而中断整个流程**：NAS 可能已经发成功了，
+# 不该因为 App 这一侧的环境问题（许可证、证书）让后面的提交也做不了。
+publish_fir_soft() {
+  local changelog="$1"
+  local rc=0
+  publish_fir "$changelog" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    local app
+    app="$(awk '/^version:/{print $2; exit}' "${ROOT}/mobile/pubspec.yaml")"
+    REPORT_FIR="成功（iOS ${app}，已上传 fir）"
+    return 0
+  fi
+  REPORT_FIR="未发布（publish-fir 退出码 ${rc}，原因见上方日志）"
+  echo "[release] 注意：fir 没有发出去，但流程继续——下面的提交与推送照常进行。" >&2
+  return 0
+}
+
 commit_and_push() {
   local message="$1"
   commit_with "$message"
@@ -132,7 +200,7 @@ run_all() {
     message="发版"
   fi
   publish_nas
-  publish_fir "$message"
+  publish_fir_soft "$message"
   if dirty; then
     local build app
     build="$(tr -d '[:space:]' < "${ROOT}/deploy/build.number")"
@@ -140,7 +208,15 @@ run_all() {
     commit_with "记录发版：服务 ${build}，App ${app}"
   fi
   echo "[release] 推到 GitHub…"
-  push_github
+  if push_github; then
+    local branch commit
+    branch="$(git rev-parse --abbrev-ref HEAD)"
+    commit="$(git rev-parse --short HEAD)"
+    REPORT_GIT="已推送（${branch} @ ${commit}）"
+  else
+    REPORT_GIT="推送失败（本地已提交，远端未更新）"
+    fail "推送 GitHub 失败"
+  fi
 }
 
 choice="${1:-}"
@@ -175,3 +251,7 @@ case "$choice" in
 esac
 
 echo "[release] 完成。"
+# 只在「全部」流程打印三条状态：其余菜单只做一件事，不需要对照表。
+if [[ "$choice" == "1" || "$choice" == "--all" ]]; then
+  print_report
+fi

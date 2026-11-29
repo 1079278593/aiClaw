@@ -17,6 +17,7 @@ import { markManualOrganize, scheduleAutoOrganize } from "../people/auto-organiz
 import { recordPersonInput } from "../people/input.js";
 import { entriesAfter, getPersonRecord, readEntries, recordOrganizeOutcome } from "../people/store.js";
 import { replaceLastAssistantContent } from "../session/index.js";
+import { autoTitleSession } from "../session/auto-title.js";
 import { classifyToolRisk, needsConfirmation, sessionGrantKey } from "../tools/risk.js";
 
 const WRITE_PERMISSION_TOOLS = new Set(["write", "edit", "delete", "move", "web_search", "web_fetch"]);
@@ -305,6 +306,23 @@ export async function processChatMessage(options: {
       ...(budget ? { budget } : {}),
     });
     logger.info(`Chat completed: ${(await loadSession(sessionId)).title}`);
+
+    // 第一轮聊完才给会话起名：占位名（「新对话」）在列表里分不清谁是谁。
+    // 与自动整理同一时机，都不 await —— 起名不该让用户多等一个模型往返。
+    // 续写更长的历史时不重复起名：名字已经有的会话在 `autoTitleSession` 里就被挡掉了。
+    if (!organizing && content.trim() && fullResponse.trim()) {
+      const organizer = config;
+      void autoTitleSession({
+        sessionId,
+        userText: content,
+        assistantText: fullResponse,
+        config: organizer,
+        logger,
+      }).then((title) => {
+        // 起来之后立刻推给客户端：开着的列表和顶栏不用等下次拉取。
+        if (title) sendChatEvent({ type: "sessionTitle", title });
+      }).catch(() => undefined);
+    }
 
     // 阶段 4：这一轮回复已经推送完，才让后台整理跑起来。
     // 不 await —— 自动整理会再调一次模型，绝不能让用户等它。

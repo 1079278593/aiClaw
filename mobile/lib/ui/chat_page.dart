@@ -25,7 +25,6 @@ class ChatPage extends StatefulWidget {
     this.extraActions,
     this.leading,
     this.showAppBar = true,
-    this.header,
   });
   final AppController controller;
   final String sessionId;
@@ -48,9 +47,6 @@ class ChatPage extends StatefulWidget {
   /// 嵌在人物页里时不要自己的 AppBar：那会出现「阿宁」下面再顶一条「新对话」。
   final bool showAppBar;
 
-  /// 嵌入式时替换左侧标题区的内容（人物页放会话名 + 「列表」入口）。
-  final Widget? header;
-
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -61,6 +57,17 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _suggestTimer;
   List<FileHit> _files = [];
   List<CommandHit> _commands = [];
+
+  /// 消息区里最后一次按下的位置。用来区分「点一下」和「拖动滚动」：
+  /// 抬起时离这里太远就当成滚动，不收键盘。
+  Offset? _pressOrigin;
+
+  /// 这一轮指针有没有移动成「拖动」。
+  ///
+  /// 平台默认的 `onTapOutside` 在 iOS / macOS 上是**按下就收键盘**，
+  /// 所以一按下去想滑着看历史，键盘先没了。这里不看那个回调，自己按
+  /// 指针位移判：按下到抬起几乎没动才算「点」，否则一律当滚动，不动焦点。
+  var _pointerMoved = false;
 
   @override
   void initState() {
@@ -109,18 +116,6 @@ class _ChatPageState extends State<ChatPage> {
               : null,
           body: Column(
             children: [
-              // 嵌在人物页里时，页签行已经在那里了。会话名与模型 / 领域 / 更多并排成一行，
-              // 既不丢功能，也不再叠第二个标题栏。
-              if (!widget.showAppBar)
-                SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      if (widget.header != null) Expanded(child: widget.header!) else const Spacer(),
-                      ...actions,
-                    ],
-                  ),
-                ),
               if (!widget.controller.socketConnected) const LinearProgressIndicator(),
               if (machine.connectionError != null)
                 _Banner(text: machine.connectionError!, onClose: widget.controller.dismissConnectionError),
@@ -130,8 +125,37 @@ class _ChatPageState extends State<ChatPage> {
                   onClose: () => widget.controller.dismissError(widget.sessionId),
                 ),
               Expanded(
-                child: GestureDetector(
-                  onTap: _clearSuggest,
+                // 点消息区任何地方都收键盘：自己的气泡、对方的气泡、空白。
+                //
+                // 自己做而不是靠 `TextField.onTapOutside`：
+                // 1. 那个回调在测试 / 部分平台上的触发时机不一致（iOS 是按下就收，
+                //    Android 是 tap 后收），光靠它没法既「点就收」又「滚不收」。
+                // 2. 气泡里的内容是可选中文本时，它会在手势竞技场里吃掉 tap，
+                //    父级的 `onTap` 根本收不到。
+                //
+                // `Listener` 不进竞技场，路径上每个点都收得到；再用指针位移
+                // 区分「点」与「拖」：位移很小才算点，滑动看历史不动焦点。
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (event) {
+                    _pressOrigin = event.position;
+                    _pointerMoved = false;
+                  },
+                  onPointerMove: (event) {
+                    final origin = _pressOrigin;
+                    if (origin == null) return;
+                    if ((event.position - origin).distance > 10) _pointerMoved = true;
+                  },
+                  onPointerUp: (_) {
+                    _pressOrigin = null;
+                    if (_pointerMoved) return;
+                    FocusScope.of(context).unfocus();
+                    _clearSuggest();
+                  },
+                  onPointerCancel: (_) {
+                    _pressOrigin = null;
+                    _pointerMoved = false;
+                  },
                   child: ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.all(12),
@@ -204,44 +228,38 @@ class _ChatPageState extends State<ChatPage> {
                             ],
                           ),
                         ),
-                      if (widget.consult != null)
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.badge_outlined,
-                              size: 16,
-                              color: Theme.of(context).textTheme.bodySmall?.color,
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                '带上${widget.consult!.name}的档案',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: !streaming && widget.consult!.canOrganize
-                                  ? () {
-                                      widget.onOrganizeSent?.call();
-                                      widget.controller.sendChat('', person: widget.consult, organize: true);
-                                    }
-                                  : null,
-                              child: const Text('整理'),
-                            ),
-                          ],
-                        ),
+                      // 输入框上面只留一行：左边是「这一轮带了谁的档案」这个**事实**，
+                      // 右边是「整理」这个**动作**。
+                      //
+                      // 原来的写法是「图标 + 一句完整句子 + 一个大 TextButton」，
+                      // 而那句话永远是同一句（档案总是自动带上），等于每次都在
+                      // 重复同一句没有变化的说明，还占掉一行高度。
+                      // 事实用一个小徽章说清就够；动作收成一个紧凑按钮。
+                      if (widget.consult != null) _consultBar(streaming),
                       Row(
                         children: [
                           Expanded(
+                            // 必须显式吃掉平台默认的 `onTapOutside`：
+                            // iOS / macOS 的默认实现是「按下就收键盘」，会在
+                            // 消息区的 Listener 判定之前把焦点拿掉，滑动看历史
+                            // 也会被它收掉。收键盘统一由消息区那个 Listener 负责。
                             child: TextField(
                               controller: _input,
                               minLines: 1,
                               maxLines: 5,
+                              onTapOutside: (_) {},
                               decoration: const InputDecoration(hintText: '输入消息，@ 选文件，/ 选命令'),
                             ),
                           ),
+                          // 嵌在人物页时没有导航栏放那几个图标按钮。模型、领域、
+                          // 压缩、附图都是只有这里才有的入口，删了就少一半功能，
+                          // 所以收成输入框右侧的一个「更多」，点开还是原来那张菜单。
+                          if (widget.embedded)
+                            IconButton(
+                              onPressed: () => _showCompactActions(context),
+                              icon: const Icon(Icons.more_horiz),
+                              tooltip: '模型与更多',
+                            ),
                           IconButton(
                             onPressed: () {
                               if (streaming) {
@@ -266,6 +284,126 @@ class _ChatPageState extends State<ChatPage> {
           ),
         );
       },
+    );
+  }
+
+  /// 嵌入式模式下被收起来的那些按钮。
+  ///
+  /// 有导航栏时它们是 AppBar 的图标；嵌进人物页后导航栏归人物页，这里用
+  /// 一个菜单承接，避免「换个位置功能就少一半」。
+  void _showCompactActions(BuildContext context) {
+    final runtime = widget.controller.machine.runtimeOf(widget.sessionId);
+    final items = <Widget>[
+      ListTile(
+        leading: const Icon(Icons.tune),
+        title: const Text('模型'),
+        onTap: () {
+          Navigator.pop(context);
+          _pickModel(context);
+        },
+      ),
+      ListTile(
+        leading: Badge(
+          isLabelVisible: (runtime.experts?.isNotEmpty ?? false),
+          label: Text('${runtime.experts?.length ?? 0}'),
+          child: const Icon(Icons.bookmarks_outlined),
+        ),
+        title: const Text('领域'),
+        subtitle: runtime.experts?.isNotEmpty == true
+            ? Text(runtime.experts!.join('、'), maxLines: 1, overflow: TextOverflow.ellipsis)
+            : null,
+        onTap: () {
+          Navigator.pop(context);
+          showExpertsSheet(context, controller: widget.controller, sessionId: widget.sessionId);
+        },
+      ),
+      ListTile(
+        leading: const Icon(Icons.photo_library_outlined),
+        title: const Text('从相册添加图片'),
+        onTap: () {
+          Navigator.pop(context);
+          _pickImage();
+        },
+      ),
+      ListTile(
+        leading: const Icon(Icons.compress),
+        title: const Text('压缩'),
+        onTap: () {
+          Navigator.pop(context);
+          _compact();
+        },
+      ),
+      SwitchListTile(
+        secondary: const Icon(Icons.attach_file),
+        title: const Text('附带当前文档'),
+        value: widget.controller.attachDocument,
+        onChanged: (value) {
+          Navigator.pop(context);
+          widget.controller.setAttachDocument(value);
+        },
+      ),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(child: ListView(children: items)),
+    );
+  }
+
+  /// 输入框上方那一行：档案徽章 + 「整理」。
+  ///
+  /// 两个元素一左一右，中间留空。徽章点一下没有动作（它是个事实，不是按钮），
+  /// 但带 tooltip 说明档案是怎么来的，避免「为什么每次都带着」的疑问。
+  Widget _consultBar(bool streaming) {
+    final consult = widget.consult!;
+    final canOrganize = !streaming && consult.canOrganize;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Tooltip(
+            message: '每次提问都会带上${consult.name}的档案',
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.badge_outlined, size: 13),
+                  const SizedBox(width: 4),
+                  // 只留名字，不写「带上…的档案」：徽章的位置和图标已经说明了
+                  // 「这是关于谁的上下文」，再写一整句就是重复。
+                  Text(
+                    consult.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const Spacer(),
+          // 整理是低频动作，收成小号文字按钮；跑着的时候禁用，不留一个假按钮。
+          TextButton(
+            onPressed: canOrganize
+                ? () {
+                    widget.onOrganizeSent?.call();
+                    widget.controller.sendChat('', person: consult, organize: true);
+                  }
+                : null,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('整理'),
+          ),
+        ],
+      ),
     );
   }
 

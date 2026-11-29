@@ -85,6 +85,9 @@ export type ServerMessage =
       ts: number;
     }
   | { type: "chatCancelled"; sessionId: string; runId: string; sequence: number; fullResponse: string }
+  /// 第一轮之后自动起的标题。客户端据此就地更新列表与顶栏，不必重新拉取。
+  /// 也用于别处（如手动改名）广播：收到就覆盖本地那份。
+  | { type: "sessionTitle"; sessionId: string; runId?: string; sequence?: number; title: string }
   | { type: "toolCall"; sessionId: string; runId: string; sequence: number; name: string; input: Record<string, unknown>; callId: string }
   | { type: "toolResult"; sessionId: string; runId: string; sequence: number; name: string; content: string; isError: boolean; callId: string }
   | { type: "loopProgress"; sessionId: string; runId: string; sequence: number; round: number; toolCalls: number; maxToolCalls: number }

@@ -282,6 +282,7 @@ Server → Client:
 - Each conversation message line: `{ id, role, content, timestamp }`
 - `addMessage()`: load → push → save (single-threaded, safe for concurrent writes across different sessions)
 - Runtime metadata (`lastProvider`, `lastModel`) persisted in the meta line
+- **Auto title** (`auto-title.ts`): after the first round finishes (never blocking the reply, same hook point as auto-organize), the model summarizes one Q/A pair into a ≤20-char title using the cheap `compaction` provider/model. Only placeholder titles (`新对话` / `New Chat` / empty) are rewritten, and only when exactly one assistant round exists — a user-chosen name is never overwritten. On success the server pushes `{ type: "sessionTitle", title }` so open lists and the app bar update without refetching; failures are log-only.
 
 ### 3.8 Knowledge Base
 - `server/services/knowledge.ts` parses the overview used by the web UI; AI file operations still use the tool layer

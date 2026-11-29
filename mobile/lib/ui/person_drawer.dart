@@ -183,81 +183,86 @@ class _PersonDrawerState extends State<PersonDrawer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-          child: Row(
-            children: [
-              Expanded(child: Text('这个人', style: theme.textTheme.titleMedium)),
-              IconButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.close),
-                tooltip: '关闭',
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              _paneRow('raw'),
-              _paneRow('digest'),
-              _paneRow('profile'),
-              ListTile(
-                leading: const Icon(Icons.add),
-                title: const Text('新建对话'),
-                onTap: widget.onCreateChat,
-              ),
-              const Divider(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                child: Row(
-                  children: [
-                    Expanded(child: Text('对话', style: theme.textTheme.labelMedium)),
-                    // 这几条会话不属于任何一页，只有停在「对话」页时才有「当前」。
-                    // 停在原文 / 摘要 / 档案时不标任何一条，避免两个地方同时高亮、
-                    // 让人以为在看原文时也已经切到了某条对话。
-                    if (widget.currentPane != 'consult' && _currentId != null)
-                      Text(
-                        '未选中',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
-                      ),
-                  ],
+    // 会话标题可能在抽屉开着的时候由服务端推过来。监听 controller，
+    // 这样列表里那一行会就地改成新名字，不用等人关掉抽屉再打开。
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+            child: Row(
+              children: [
+                Expanded(child: Text('这个人', style: theme.textTheme.titleMedium)),
+                IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close),
+                  tooltip: '关闭',
                 ),
-              ),
-              if (_error != null)
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                _paneRow('raw'),
+                _paneRow('digest'),
+                _paneRow('profile'),
+                ListTile(
+                  leading: const Icon(Icons.add),
+                  title: const Text('新建对话'),
+                  onTap: widget.onCreateChat,
+                ),
+                const Divider(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Text(
-                    _error!,
-                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('对话', style: theme.textTheme.labelMedium)),
+                      // 这几条会话不属于任何一页，只有停在「对话」页时才有「当前」。
+                      // 停在原文 / 摘要 / 档案时不标任何一条，避免两个地方同时高亮、
+                      // 让人以为在看原文时也已经切到了某条对话。
+                      if (widget.currentPane != 'consult' && _currentId != null)
+                        Text(
+                          '未选中',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_sessions.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  child: Text('还没有对话'),
-                )
-              else
-                for (final session in _sessions) _chatRow(session),
-            ],
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      _error!,
+                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                    ),
+                  ),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_sessions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: Text('还没有对话'),
+                  )
+                else
+                  for (final session in _sessions) _chatRow(session),
+              ],
+            ),
           ),
-        ),
-        if (widget.footer != null) ...[
-          const Divider(height: 1),
-          SafeArea(top: false, child: widget.footer!),
+          if (widget.footer != null) ...[
+            const Divider(height: 1),
+            SafeArea(top: false, child: widget.footer!),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -276,11 +281,18 @@ class _PersonDrawerState extends State<PersonDrawer> {
     // 只有停在「对话」页才算选中。停在原文 / 摘要 / 档案时，列表里不给任何一行
     // 打上选中底色：那时你根本没在看对话，高亮会让人误以为已经切过去了。
     final selected = session.id == _currentId;
+    // 服务端在第一轮结束后会就地推一条 `sessionTitle`。只要这条会话已经
+    // 在运行时里有了名字，就用它：列表不该在起名之后还挂着「新对话」。
+    final live = widget.controller.machine.runtimeOf(session.id).title;
+    final title = (live != null && live.isNotEmpty) ? live : session.title;
+    // 不带 starting icon：抽屉只占 75% 宽，一行标题本来就短，
+    // 再让出 40pt 给图标，能看到的字数会少一大截。
+    // 顶部那四行（原文 / 摘要 / 档案 / 新建对话）是导航，仍需图标做视觉区分。
     return ListTile(
       selected: widget.currentPane == 'consult' && selected,
-      leading: const Icon(Icons.forum_outlined),
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
       title: Text(
-        session.title.isEmpty ? '未命名' : session.title,
+        title.isEmpty ? '未命名' : title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -288,6 +300,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
       onTap: () => widget.onSelectChat(session.id),
       trailing: PopupMenuButton<String>(
         tooltip: '更多',
+        padding: EdgeInsets.zero,
         onSelected: (value) {
           if (value == 'rename') unawaited(_rename(session));
           if (value == 'delete') unawaited(_delete(session));
