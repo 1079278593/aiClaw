@@ -67,13 +67,16 @@ void main() {
     expect(find.byIcon(Icons.menu_book_outlined), findsOneWidget);
   });
 
-  testWidgets('文档页空态：三行结构，分段按钮占满一行', (tester) async {
+  testWidgets('文档页：根部直接列真实根目录，没有「知识库/目录」两套页签', (tester) async {
     await _pump(tester, DocumentsPage(controller: _controller()));
     expect(tester.takeException(), isNull);
-    expect(find.text('还没有知识库'), findsOneWidget);
-    // 分段按钮撑满可用宽度，而不是缩成内容宽后贴在左边。
-    final segment = tester.getSize(find.byType(SegmentedButton<int>));
-    expect(segment.width, greaterThan(_narrow.width - 40));
+    // 根部是服务端允许的浏览根，和 Web 端左侧文件栏一致。
+    expect(find.text('knowledge_base'), findsOneWidget);
+    expect(find.text('distill'), findsOneWidget);
+    // 已弃用的 inputs 不该再出现——服务端会直接拒绝这个路径。
+    expect(find.text('inputs'), findsNothing);
+    // 分区页签已删除，页面顶部不再有分段按钮。
+    expect(find.byType(SegmentedButton<int>), findsNothing);
   });
 
   testWidgets('更多页：分组标题、账号卡都在，且不溢出', (tester) async {

@@ -90,7 +90,7 @@ class _ReaderState extends State<_Reader> {
       ],
     );
     final actions = [
-      if (doc.kind == 'text')
+      if (doc.kind == 'text' && doc.canSave)
         IconButton(
           tooltip: _preview ? '编辑' : '预览',
           onPressed: () => setState(() => _preview = !_preview),
@@ -98,7 +98,7 @@ class _ReaderState extends State<_Reader> {
         ),
       if (doc.canSave && !_preview)
         IconButton(tooltip: '保存', onPressed: _save, icon: const Icon(Icons.check)),
-      if (doc.kind == 'text' && !_preview)
+      if (doc.kind == 'text' && doc.canSave && !_preview)
         IconButton(
           tooltip: '附加选区',
           onPressed: () {

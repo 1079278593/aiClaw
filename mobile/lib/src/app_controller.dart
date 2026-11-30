@@ -760,25 +760,6 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     machine.selectSession(sessionId);
   }
 
-  Future<List<KnowledgeBase>> loadKnowledge() => _guard(_loadKnowledge());
-
-  Future<List<KnowledgeBase>> _loadKnowledge() async {
-    final payload = await api.getJson(apiUri(baseUrl, '/api/knowledge'), token: token);
-    final raw = payload['bases'];
-    if (raw is! List) return [];
-    return [
-      for (final item in raw)
-        if (item is Map)
-          KnowledgeBase(
-            name: '${item['name'] ?? ''}',
-            description: '${item['description'] ?? ''}',
-            files: [
-              for (final file in item['files'] is List ? item['files'] as List : const []) '$file',
-            ],
-          ),
-    ];
-  }
-
   Future<List<TreeEntry>> loadTree(String path) => _guard(_loadTree(path));
 
   Future<List<TreeEntry>> _loadTree(String path) async {
@@ -1006,7 +987,11 @@ class OpenDocument {
   final String content;
   final String kind;
 
-  bool get canSave => kind == 'text' && !path.startsWith('trilium:');
+  /// 只读根：`distill` 是 AI 生成的派生物（服务端拒绝写入），`trilium` 是外部笔记。
+  /// 两者都能看，但不该给出编辑入口——点了保存只会收到一条 400。
+  bool get readOnly => path.startsWith('distill/') || path == 'distill' || path == 'trilium' || path.startsWith('trilium/');
+
+  bool get canSave => kind == 'text' && !readOnly;
   String get displayTitle => (title != null && title!.isNotEmpty) ? title! : path;
 }
 
@@ -1018,16 +1003,6 @@ class TreeEntry {
 
   /// 目录里递归统计的正文篇数。文件恒为 0。
   final int count;
-}
-
-class KnowledgeBase {
-  const KnowledgeBase({required this.name, required this.description, required this.files});
-  final String name;
-  final String description;
-  final List<String> files;
-
-  /// 这个知识库里有多少篇正文（不含 `index.md`）。
-  int get fileCount => files.length;
 }
 
 class FileHit {

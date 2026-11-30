@@ -131,17 +131,17 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 
 `GET /api/commands?q=` 返回 `{ commands: [{ name, prompt }] }`。插入输入框的是 `name`。`prompt` 不插入。
 
-`GET /api/documents/tree?path=` 返回 `{ path, entries: [{ name, path, kind }] }`。`kind` 为 `directory` 或 `file`。目录继续请求树，文件打开内容。根路径分别是 `knowledge_base`、`inputs`，以及 `triliumEnabled` 时的 `trilium`。
+`GET /api/documents/tree?path=` 返回 `{ path, entries: [{ name, path, kind, count? }] }`。`kind` 为 `directory` 或 `file`。目录继续请求树，文件打开内容。可浏览的根是 `knowledge_base`、`distill`，以及 `triliumEnabled` 时的 `trilium`；`inputs` 等其它路径一律 400（`Document path not allowed`）。目录条目带递归正文篇数 `count`。
 
 `GET /api/documents/content?path=` 返回 `{ path, title?, content, supported, kind }`。`kind` 为：
 
-- `text`：`content` 是正文。非 `trilium:` 路径可编辑，保存用 `PUT /api/documents/content`，body `{ path, content }`，成功 `{ ok: true }`
+- `text`：`content` 是正文。不在只读根（`distill` / `trilium`）的路径可编辑，保存用 `PUT /api/documents/content`，body `{ path, content }`，成功 `{ ok: true }`
 - `image`：`content` 是 data URL，只预览
 - `unsupported`：显示 `content` 里的短句，不提供编辑
 
-路径以 `trilium:` 开头时一律不显示保存。404 时关闭该篇，提示「文件不存在或已被删除」。
+路径在 `distill/` 或 `trilium` 下时一律不显示保存（服务端也拒绝写入）。404 时关闭该篇，提示「文件不存在或已被删除」。
 
-`GET /api/knowledge` 返回 `{ bases: [{ name, description, files }] }`。点进一项时打开文档树路径 `knowledge_base/{name}`。`files` 只是该库下的文件名，不是完整路径。
+`GET /api/knowledge` 返回 `{ bases: [{ name, description, files }] }`，读 `knowledge_base/index.md` 里的表。App 的文档页已不再使用这条接口（改为直接浏览文件树），Web 端「知识库」面板仍用它。
 
 `GET /api/usage/daily?days=` 返回数组，元素为 `{ date, totalTokens, totalCost, byModel, byProvider, byModelCost, byProviderCost }`。后四个是「名字 → 数字」。
 

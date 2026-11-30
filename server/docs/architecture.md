@@ -226,7 +226,7 @@ $AICLAW_DATA_DIR/
 | GET | `/api/commands` | Search configured commands |
 | GET | `/api/files` | Search allowed local files and, if enabled, Trilium notes |
 | GET/PUT | `/api/documents/content` | Read or update a text document (Trilium paths are read-only) |
-| GET | `/api/documents/tree` | Browse document roots (`knowledge_base`, optional `trilium`; `reflections` / `people` 各有独立入口) |
+| GET | `/api/documents/tree` | Browse document roots (`knowledge_base`, `distill`, optional `trilium`; `reflections` / `people` 各有独立入口) |
 
 - **WebSocket message types**:
 
