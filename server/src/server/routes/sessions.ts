@@ -1,6 +1,6 @@
 import { compactSession } from "../../chat/compaction.js";
 import { foldDialogueState } from "../../chat/dialogue-fold.js";
-import { loadDialogueState, removeDialogueState, resetDialogueCursor } from "../../chat/dialogue-state.js";
+import { removeDialogueState, resetDialogueCursor } from "../../chat/dialogue-state.js";
 import { loadAppState } from "../../app-state/index.js";
 import {
   createSession,

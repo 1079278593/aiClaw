@@ -145,7 +145,7 @@ describe("people", () => {
     await appendDigest(person.id, "第一段。", new Date().toISOString(), dir);
     const record = await getPersonRecord(person.id, dir);
 
-    const manual = buildOrganizeMaterials(record.digest, record.profile, [], record.current);
+    const manual = buildOrganizeMaterials(record.digest, record.profile, []);
     expect(manual).toContain("第一段。");
     // 版本头只该在文件里，不该出现在给模型的材料里。
     expect(manual).not.toContain("schemaVersion");

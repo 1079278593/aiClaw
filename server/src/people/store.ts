@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
 import {
   CURRENT_CHAR_LIMIT,
@@ -98,9 +99,7 @@ function newId(): string {
 }
 
 async function writeAtomic(file: string, content: string): Promise<void> {
-  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(tmp, content, "utf-8");
-  await rename(tmp, file);
+  await writeFileAtomic(file, content);
 }
 
 function personFile(person: Person): string {

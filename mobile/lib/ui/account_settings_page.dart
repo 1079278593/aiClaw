@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 
 class AccountSettingsPage extends StatefulWidget {
@@ -175,18 +176,12 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   }
 
   Future<void> _rotateToken() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('轮换访问令牌'),
-        content: const Text('旧令牌会立即失效。其他设备需要改用新令牌。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('继续')),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: '轮换访问令牌',
+      message: '旧令牌会立即失效。其他设备需要改用新令牌。',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _saving = true;
       _error = null;

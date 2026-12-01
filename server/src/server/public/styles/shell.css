@@ -499,11 +499,6 @@ body {
   margin-left: 0;
 }
 
-.header-icon-btn {
-  width: 30px;
-  height: 30px;
-}
-
 #chat-body {
   position: relative;
   flex: 1;
@@ -976,8 +971,8 @@ body.reflections-panel #doc-preview-content {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap:var(--space-2);
-  padding:8px 8px;
+  gap: var(--space-2);
+  padding: 8px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1045,22 +1040,6 @@ body.reflections-panel #doc-preview-content {
 }
 #reflection-body {
   font-size: 15px;
-}
-
-.reflections-folder {
-  text-align: left;
-  border: 0;
-  background: transparent;
-  padding:4px 8px;
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.reflections-folder.active {
-  color: var(--text, inherit);
-  background: var(--surface-2, #f3f0e8);
-  border-radius: var(--radius-sm);
 }
 
 #reflections-list {
@@ -1738,10 +1717,4 @@ body.reflections-panel #doc-preview-content {
 .pending-batch-target {
   color: var(--muted, #777);
   word-break: break-all;
-}
-
-.empty-state-copy {
-  margin: 12px 8px;
-  font-size: 12px;
-  color: var(--muted);
 }

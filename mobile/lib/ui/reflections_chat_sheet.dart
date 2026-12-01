@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 import 'chat_page.dart';
 import 'context_sources_page.dart';
 import 'widgets/ai_states.dart';
@@ -308,24 +309,13 @@ class _PendingListState extends State<_PendingList> {
 
   Future<void> _confirmApplyAll() async {
     final count = _items.length;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('全部应用 $count 条改动？'),
-        content: const Text('会依次应用全部提案。原文在此期间改动过的条目会失败并保持原样，不会被覆盖。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('全部应用'),
-          ),
-        ],
-      ),
+    final ok = await confirmPrimary(
+      context,
+      title: '全部应用 $count 条改动？',
+      message: '会依次应用全部提案。原文在此期间改动过的条目会失败并保持原样，不会被覆盖。',
+      confirmLabel: '全部应用',
     );
-    if (ok == true) await _applyAll();
+    if (ok) await _applyAll();
   }
 
   @override

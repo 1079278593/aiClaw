@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../src/app_controller.dart';
 import '../src/saved_account.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 
 /// 连接页：先是账户列表，再是「新账号」表单。
 ///
@@ -101,21 +102,13 @@ class _ConnectPageState extends State<ConnectPage> {
 
   Future<void> _forget(SavedAccount account) async {
     final label = account.label;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('移除「$label」？'),
-        content: const Text('只删掉这台设备上保存的地址与令牌，服务器上的数据不受影响。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('移除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ),
-        ],
-      ),
+    final ok = await confirmDestructive(
+      context,
+      title: '移除「$label」？',
+      message: '只删掉这台设备上保存的地址与令牌，服务器上的数据不受影响。',
+      confirmLabel: '移除',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await widget.controller.removeAccount(account);
     if (!mounted) return;
     if (widget.controller.accounts.isEmpty) setState(() => _editing = true);

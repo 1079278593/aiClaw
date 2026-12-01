@@ -16,6 +16,7 @@ import '../src/app_controller.dart';
 import '../src/reflection_body.dart';
 import 'chat_page.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 import 'image_crop_page.dart';
 import 'widgets/ai_states.dart';
 
@@ -220,8 +221,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       if (!mounted) return false;
       setState(() {});
       if (!quiet) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
       return false;
     } finally {
@@ -406,8 +406,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       _insertAtCaret(marker);
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     } finally {
       if (mounted) setState(() => _uploadingMedia = false);
     }
@@ -497,8 +496,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       _insertAtCaret(marker);
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     } finally {
       try {
         await File(recordedPath).delete();
@@ -660,8 +658,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       );
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 
@@ -1019,8 +1016,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       );
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 
@@ -1182,8 +1178,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       );
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 

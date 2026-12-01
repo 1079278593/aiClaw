@@ -4,9 +4,10 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { writeFileAtomic } from "../atomic.js";
 import {
   ReflectionsError,
   ROOT_REL,
@@ -259,9 +260,7 @@ export async function writeReflectionMedia(input: {
   }
   const filename = `${id}${ext}`;
   const absoluteFile = path.join(absoluteDir, filename);
-  const tmp = `${absoluteFile}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(tmp, payload);
-  await rename(tmp, absoluteFile);
+  await writeFileAtomic(absoluteFile, payload);
   const relativeSrc = relativeMediaSrc(relativePath, filename);
   const mediaPath = resolveMediaRelFromNote(relativePath, relativeSrc);
   const marker = kind === "image"

@@ -7,15 +7,14 @@
  * - baseHash 重定位不唯一时**不猜**，退 `stale` + `ambiguous-basehash`。
  */
 
-import { randomBytes } from "node:crypto";
-import { readFile, readdir, stat, writeFile, rename, mkdir } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
 import { createIndexWriter, listChildEntries, type IndexWriter } from "../index/indexer.js";
 import { createReflectionsStore } from "../reflections/store.js";
 import {
   archiveProposal,
-  contentForHash,
   hashForKind,
   listPending,
   normalizeRelative,
@@ -281,10 +280,7 @@ export async function applyProposal(id: string, options: ApplyOptions = {}): Pro
     }
   } else {
     // doc：全文原子写，然后同步该层索引。
-    await mkdir(path.dirname(targetAbs), { recursive: true });
-    const tmp = `${targetAbs}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-    await writeFile(tmp, detail.proposed, "utf-8");
-    await rename(tmp, targetAbs);
+    await writeFileAtomic(targetAbs, detail.proposed);
     const sync = await writer.syncDirs([path.dirname(targetAbs)], "apply");
     indexSynced = sync.ok;
   }

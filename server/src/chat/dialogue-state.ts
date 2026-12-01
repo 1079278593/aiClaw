@@ -33,9 +33,7 @@
  * 只注入「当前有效」，沿革只留档。这样注入体积是一块，不随折叠次数增长。
  */
 
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, writeFile, rm } from "node:fs/promises";
-import path from "node:path";
+import { readTextIfExists, writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
 import { estimateTokens } from "./context-budget.js";
 
@@ -159,25 +157,12 @@ export function renderDialogueStates(states: Map<string, DialogueSessionState>):
 }
 
 async function readText(file: string): Promise<string> {
-  try {
-    return await readFile(file, "utf-8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-    throw error;
-  }
+  return readTextIfExists(file);
 }
 
 /** 原子写：临时名唯一，避免并发写抢同一个文件。 */
 async function writeAtomic(file: string, content: string): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(tmp, content, "utf-8");
-    await rename(tmp, file);
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => undefined);
-    throw error;
-  }
+  await writeFileAtomic(file, content);
 }
 
 /** 按文件串行化读-改-写：折叠与手动压缩可能同时发生。 */

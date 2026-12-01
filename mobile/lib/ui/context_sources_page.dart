@@ -4,6 +4,7 @@ import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/context_sources.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 
 /// 打开「上下文来源」。
@@ -84,24 +85,14 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
 
   Future<void> _discard() async {
     if (_drafts.isEmpty) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('放弃改动？'),
-        content: Text('${_drafts.length} 个内容块会还原成磁盘上的内容。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('继续编辑'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('放弃'),
-          ),
-        ],
-      ),
+    final ok = await confirmPrimary(
+      context,
+      title: '放弃改动？',
+      message: '${_drafts.length} 个内容块会还原成磁盘上的内容。',
+      confirmLabel: '放弃',
+      cancelLabel: '继续编辑',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     // 递增 epoch 会让所有编辑框的 key 变一次，从而丢掉旧文本回到快照内容。
     setState(() {
       _drafts.clear();
@@ -120,24 +111,13 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
     ];
 
     // 二次确认：这几块内容下一条消息就生效，一次失手会直接改变 Agent 的行为。
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('写入这些内容块？'),
-        content: Text('${names.join('、')}\n\n下一条消息起生效。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认修改'),
-          ),
-        ],
-      ),
+    final ok = await confirmPrimary(
+      context,
+      title: '写入这些内容块？',
+      message: '${names.join('、')}\n\n下一条消息起生效。',
+      confirmLabel: '确认修改',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
 
     setState(() {
       _saving = true;
@@ -180,24 +160,14 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         // 有未确认的改动时先问，避免返回键无声丢掉编辑内容。
-        final ok = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('放弃未保存的改动？'),
-            content: Text('${_drafts.length} 个内容块还没有写入磁盘。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('继续编辑'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('放弃'),
-              ),
-            ],
-          ),
+        final ok = await confirmPrimary(
+          context,
+          title: '放弃未保存的改动？',
+          message: '${_drafts.length} 个内容块还没有写入磁盘。',
+          confirmLabel: '放弃',
+          cancelLabel: '继续编辑',
         );
-        if (ok == true && context.mounted) Navigator.of(context).pop();
+        if (ok && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
         appBar: AppBar(

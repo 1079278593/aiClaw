@@ -14,8 +14,9 @@
  *    绝不能退化成任意文件写入入口。
  */
 
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic.js";
 import { estimateTokens } from "../chat/context-budget.js";
 import { DIALOGUE_STATE_TOKEN_MAX, loadDialogueState } from "../chat/dialogue-state.js";
 import { loadAppState } from "../app-state/index.js";
@@ -456,11 +457,8 @@ export async function writeContextSource(
     }
   }
 
-  await mkdir(path.dirname(abs), { recursive: true });
-  // 原子写：先 tmp 再 rename，避免并发读或进程中断留下半截文件。
-  const tmp = `${abs}.${process.pid}.${Date.now().toString(36)}.tmp`;
-  await writeFile(tmp, text, "utf-8");
-  await rename(tmp, abs);
+  // 原子写：与记忆、索引、提案共用一套临时名规则（`../atomic.js`）。
+  await writeFileAtomic(abs, text);
 
   if (MEMORY_LAYER_IDS.has(id)) {
     const { readMetas, writeMetas } = await import("../memory/store.js");

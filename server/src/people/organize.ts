@@ -198,7 +198,6 @@ export function buildOrganizeMaterials(
   digest: string,
   profile: string,
   entries: PersonEntry[],
-  current?: string,
 ): string {
   return [
     ORGANIZE_INSTRUCTIONS,

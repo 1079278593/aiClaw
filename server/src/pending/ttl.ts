@@ -56,7 +56,7 @@ export function shouldDeleteArchiveDir(mtimeMs: number, now: Date = new Date()):
 }
 
 /** 归档目录的删除起算点：meta.archivedAt 优先，缺失时退回目录 mtime。 */
-export async function archiveAgeAnchor(dir: string, now: Date): Promise<Date> {
+export async function archiveAgeAnchor(dir: string): Promise<Date> {
   try {
     const meta = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf-8")) as PendingMeta;
     if (meta.archivedAt) {
@@ -109,7 +109,7 @@ export async function sweepPendingTtl(
     if (justArchived.has(entry.name)) continue;
     const abs = path.join(archiveRoot, entry.name);
     try {
-      const anchor = await archiveAgeAnchor(abs, now);
+      const anchor = await archiveAgeAnchor(abs);
       if (!shouldDeleteArchiveDir(anchor.getTime(), now)) continue;
       await rm(abs, { recursive: true, force: true });
       report.deleted.push(entry.name);

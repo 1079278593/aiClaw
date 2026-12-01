@@ -61,15 +61,3 @@ export function createAppState() {
     pendingImagesEl: null,
   };
 }
-
-export function clearChatElements(state) {
-  state.currentRoundAnchor = null;
-  state.messagesEl = null;
-  state.inputEl = null;
-  state.sendBtn = null;
-  state.tokenDisplayEl = null;
-  state.compactBtnEl = null;
-  state.modelSelectEl = null;
-  state.thinkingEffortSelectEl = null;
-  state.pendingImagesEl = null;
-}

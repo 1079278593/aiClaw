@@ -13,7 +13,7 @@ import {
 } from "./auth.js";
 import { createHttpHandler } from "./http.js";
 import { startBackgroundTasks } from "./background.js";
-import type { Client, ClientMessage, ServerMessage } from "./protocol.js";
+import type { Client, ServerMessage } from "./protocol.js";
 import { sendToClient } from "./send.js";
 import { handleWebSocketConnection } from "./websocket.js";
 

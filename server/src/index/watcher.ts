@@ -20,12 +20,13 @@ import {
   INDEX_FILENAME,
   isAssetsDirName,
   isSystemMetaFile,
-  listChildEntries,
 } from "./indexer.js";
 import type { IndexWriter } from "./indexer.js";
 
 /** debounce 窗口（plan §5.3 定 300ms）。 */
-export const WATCH_DEBOUNCE_MS = 300;export type WatcherOptions = {
+export const WATCH_DEBOUNCE_MS = 300;
+
+export type WatcherOptions = {
   /** 要监听的根目录（通常是 `reflections/` 与 `knowledge_base/`）。 */
   roots: string[];
   writer: IndexWriter;

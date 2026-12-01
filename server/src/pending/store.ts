@@ -8,7 +8,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getPaths } from "../config/paths.js";
+import { writeFileAtomic } from "../atomic.js";
+import { getPaths, pathExists } from "../config/paths.js";
 
 export type PendingKind = "reflection" | "doc";
 export type PendingChangeType = "create" | "update";
@@ -143,15 +144,6 @@ async function readText(file: string): Promise<string> {
   return readFile(file, "utf-8");
 }
 
-async function exists(file: string): Promise<boolean> {
-  try {
-    await stat(file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export async function readPendingMeta(id: string, userDataDir?: string): Promise<PendingMeta> {
   const file = path.join(proposalDir(id, userDataDir), "meta.json");
   let raw: string;
@@ -172,9 +164,7 @@ export async function readPendingMeta(id: string, userDataDir?: string): Promise
 export async function writePendingMeta(meta: PendingMeta, userDataDir?: string): Promise<void> {
   const dir = proposalDir(meta.id, userDataDir);
   const file = path.join(dir, "meta.json");
-  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(tmp, `${JSON.stringify(meta, null, 2)}\n`, "utf-8");
-  await rename(tmp, file);
+  await writeFileAtomic(file, `${JSON.stringify(meta, null, 2)}\n`);
 }
 
 export async function readPendingDetail(id: string, userDataDir?: string): Promise<PendingDetail> {
@@ -326,7 +316,7 @@ export async function archiveProposal(id: string, userDataDir?: string): Promise
   const archiveRoot = pendingArchiveRoot(userDataDir);
   await mkdir(archiveRoot, { recursive: true });
   let to = path.join(archiveRoot, id);
-  if (await exists(to)) {
+  if (await pathExists(to)) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     to = path.join(archiveRoot, `${id}-${stamp}`);
   }

@@ -8,14 +8,6 @@ export function escapeHtml(value) {
 
 export const escHtml = escapeHtml;
 
-export function formatNumber(value) {
-  return Number(value || 0).toLocaleString("zh-CN");
-}
-
-export function formatK(value) {
-  return `${(Number(value || 0) / 1000).toFixed(1)}k`;
-}
-
 export function formatTokens(value) {
   const number = Number(value || 0);
   const absolute = Math.abs(number);

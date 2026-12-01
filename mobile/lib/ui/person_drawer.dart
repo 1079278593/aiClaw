@@ -6,6 +6,7 @@ import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/reflection_groups.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 
 /// 四块的图标与名称，只此一份。
@@ -152,18 +153,12 @@ class _PersonDrawerState extends State<PersonDrawer> {
   }
 
   Future<void> _delete(SessionSummary session) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除对话'),
-        content: Text('删除「${session.title.isEmpty ? '未命名' : session.title}」？只删这串对话，原文、摘要和档案都不动。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
-        ],
-      ),
+    final ok = await confirmDestructive(
+      context,
+      title: '删除对话',
+      message: '删除「${session.title.isEmpty ? '未命名' : session.title}」？只删这串对话，原文、摘要和档案都不动。',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     try {
       await widget.controller.deleteSession(session.id);
       if (!mounted) return;
@@ -435,8 +430,7 @@ class AutoOrganizeTile extends StatelessWidget {
               await controller.setAutoOrganize(value);
             } on ApiException catch (error) {
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(error.message)));
+              showApiError(context, error);
             }
           },
           title: const Text('自动整理'),

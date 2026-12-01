@@ -5,6 +5,7 @@ import '../src/app_controller.dart';
 import '../src/reflection_groups.dart';
 import 'ai_theme.dart';
 import 'person_page.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 
 /// 人物首页（手机端整页 / 平板左栏的一个人物列表）。
@@ -105,10 +106,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
   }
 
   Future<void> _create() async {
-    final created = await showDialog<String>(
-      context: context,
-      builder: (context) => const _NameDialog(),
-    );
+    final created = await promptText(context, title: '新建人物', label: '称呼', confirmLabel: '建立');
     if (created == null || created.trim().isEmpty || !mounted) return;
     try {
       final payload = await widget.controller.api.sendJson(
@@ -125,7 +123,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
       await _load();
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 
@@ -198,13 +196,12 @@ class _PeopleListPageState extends State<PeopleListPage> {
   }
 
   Future<void> _rename(PersonSummary person) async {
-    final next = await showDialog<String>(
-      context: context,
-      builder: (context) => _NameDialog(
-        title: '重命名',
-        initial: person.name,
-        action: '保存',
-      ),
+    final next = await promptText(
+      context,
+      title: '重命名',
+      label: '称呼',
+      initial: person.name,
+      confirmLabel: '保存',
     );
     if (next == null || next.trim().isEmpty || !mounted) return;
     // 没改就不发请求：PATCH 一次会顺手改写 profile.md 里的称呼行。
@@ -219,26 +216,17 @@ class _PeopleListPageState extends State<PeopleListPage> {
       await _load();
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 
   Future<void> _delete(PersonSummary person) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('删除「${person.name.isEmpty ? '未命名' : person.name}」？'),
-        content: const Text('原文、摘要、档案和对话会一起删掉，不能恢复。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text('删除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDestructive(
+      context,
+      title: '删除「${person.name.isEmpty ? '未命名' : person.name}」？',
+      message: '原文、摘要、档案和对话会一起删掉，不能恢复。',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await widget.controller.api.sendJson(
         'DELETE',
@@ -248,7 +236,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
       await _load();
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 
@@ -596,39 +584,6 @@ class _SkeletonList extends StatelessWidget {
               ),
             ),
           ),
-      ],
-    );
-  }
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({this.title = '新建', this.initial = '', this.action = '建立'});
-
-  final String title;
-  final String initial;
-  final String action;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final _name = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(controller: _name, autofocus: true, decoration: const InputDecoration(labelText: '称呼')),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-        TextButton(onPressed: () => Navigator.pop(context, _name.text), child: Text(widget.action)),
       ],
     );
   }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
@@ -8,6 +7,7 @@ import 'ai_theme.dart';
 import 'reflection_list_rows.dart';
 import 'reflection_page.dart';
 import 'reflections_chat_sheet.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 
 class _Node {
@@ -66,81 +66,6 @@ String _folderKey(String path) {
   return path;
 }
 
-class _NodeAction {
-  const _NodeAction(this.id, this.label, this.icon, {this.danger = false});
-
-  final String id;
-  final String label;
-  final IconData icon;
-  final bool danger;
-}
-
-Future<String?> _pickNodeAction(BuildContext context, List<_NodeAction> actions) {
-  return showModalBottomSheet<String>(
-    context: context,
-    builder: (context) {
-      final scheme = Theme.of(context).colorScheme;
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final action in actions)
-              ListTile(
-                leading: Icon(action.icon, color: action.danger ? scheme.error : null),
-                title: Text(
-                  action.label,
-                  style: action.danger ? TextStyle(color: scheme.error) : null,
-                ),
-                onTap: () => Navigator.pop(context, action.id),
-              ),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-Future<String?> _promptName(
-  BuildContext context,
-  String title, {
-  String label = '名称',
-  String initial = '',
-}) {
-  return showDialog<String>(
-    context: context,
-    builder: (context) => _NameDialog(title: title, label: label, initial: initial),
-  );
-}
-
-Future<bool> _confirmAction(BuildContext context, String title, String message) async {
-  final result = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(
-            '删除',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ),
-      ],
-    ),
-  );
-  return result == true;
-}
-
-void _showError(BuildContext context, ApiException error) {
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(error.message)));
-}
 
 class ReflectionsListPage extends StatefulWidget {
   const ReflectionsListPage({super.key, required this.controller});
@@ -208,10 +133,7 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
   }
 
   Future<void> _newFolder() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => const _NameDialog(title: '新建文件夹', label: '名称'),
-    );
+    final name = await promptText(context, title: '新建文件夹', confirmLabel: '建立');
     if (name == null || name.trim().isEmpty || !mounted) return;
     try {
       await widget.controller.api.sendJson(
@@ -223,19 +145,18 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
       await _load();
     } on ApiException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      showApiError(context, error);
     }
   }
 
   Future<void> _folderMenu(_Node folder) async {
-    final action = await _pickNodeAction(context, const [
-      _NodeAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
-      _NodeAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
+    final action = await pickSheetAction(context, const [
+      AiSheetAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
+      AiSheetAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
     ]);
     if (action == null || !mounted) return;
     if (action == 'rename') {
-      final name = await _promptName(context, '重命名文件夹', initial: folder.name);
+      final name = await promptText(context, title: '重命名文件夹', initial: folder.name);
       if (name == null || name.isEmpty || !mounted) return;
       try {
         await widget.controller.api.sendJson(
@@ -246,15 +167,15 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
         );
         await _load();
       } on ApiException catch (error) {
-        if (mounted) _showError(context, error);
+        if (mounted) showApiError(context, error);
       }
       return;
     }
     if (action == 'delete') {
-      final ok = await _confirmAction(
+      final ok = await confirmDestructive(
         context,
-        '删除文件夹',
-        '「${folder.name}」里的心得和附件会一起删掉。',
+        title: '删除文件夹',
+        message: '「${folder.name}」里的心得和附件会一起删掉。',
       );
       if (!ok || !mounted) return;
       try {
@@ -266,7 +187,7 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
         _expanded.removeWhere((path) => path == folder.path || path.startsWith('${folder.path}/'));
         await _load();
       } on ApiException catch (error) {
-        if (mounted) _showError(context, error);
+        if (mounted) showApiError(context, error);
       }
     }
   }
@@ -479,10 +400,10 @@ class _NotesPageState extends State<_NotesPage> {
   }
 
   Future<void> _noteMenu(_Node note) async {
-    final action = await _pickNodeAction(context, const [
-      _NodeAction('rename', '重命名', Icons.drive_file_rename_outline),
-      _NodeAction('move', '移动到…', Icons.drive_file_move_outline),
-      _NodeAction('delete', '删除', Icons.delete_outline, danger: true),
+    final action = await pickSheetAction(context, const [
+      AiSheetAction('rename', '重命名', Icons.drive_file_rename_outline),
+      AiSheetAction('move', '移动到…', Icons.drive_file_move_outline),
+      AiSheetAction('delete', '删除', Icons.delete_outline, danger: true),
     ]);
     if (action == null || !mounted) return;
     if (action == 'rename') await _renameNote(note);
@@ -491,9 +412,9 @@ class _NotesPageState extends State<_NotesPage> {
   }
 
   Future<void> _renameNote(_Node note) async {
-    final next = await _promptName(
+    final next = await promptText(
       context,
-      '重命名心得',
+      title: '重命名心得',
       label: '标题',
       initial: _noteTitle(note),
     );
@@ -513,7 +434,7 @@ class _NotesPageState extends State<_NotesPage> {
       );
       await _reload();
     } on ApiException catch (error) {
-      if (mounted) _showError(context, error);
+      if (mounted) showApiError(context, error);
     }
   }
 
@@ -522,7 +443,7 @@ class _NotesPageState extends State<_NotesPage> {
     try {
       roots = await _loadRoots();
     } on ApiException catch (error) {
-      if (mounted) _showError(context, error);
+      if (mounted) showApiError(context, error);
       return;
     }
     final folders = <String>[];
@@ -567,15 +488,15 @@ class _NotesPageState extends State<_NotesPage> {
       );
       await _reload();
     } on ApiException catch (error) {
-      if (mounted) _showError(context, error);
+      if (mounted) showApiError(context, error);
     }
   }
 
   Future<void> _deleteNote(_Node note) async {
-    final ok = await _confirmAction(
+    final ok = await confirmDestructive(
       context,
-      '删除心得',
-      '「${_noteTitle(note)}」和它的附件会一起删掉。',
+      title: '删除心得',
+      message: '「${_noteTitle(note)}」和它的附件会一起删掉。',
     );
     if (!ok || !mounted) return;
     try {
@@ -586,18 +507,18 @@ class _NotesPageState extends State<_NotesPage> {
       );
       await _reload();
     } on ApiException catch (error) {
-      if (mounted) _showError(context, error);
+      if (mounted) showApiError(context, error);
     }
   }
 
   Future<void> _childFolderMenu(_Node folder) async {
-    final action = await _pickNodeAction(context, const [
-      _NodeAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
-      _NodeAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
+    final action = await pickSheetAction(context, const [
+      AiSheetAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
+      AiSheetAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
     ]);
     if (action == null || !mounted) return;
     if (action == 'rename') {
-      final name = await _promptName(context, '重命名文件夹', initial: folder.name);
+      final name = await promptText(context, title: '重命名文件夹', initial: folder.name);
       if (name == null || name.isEmpty || !mounted) return;
       try {
         await widget.controller.api.sendJson(
@@ -608,15 +529,15 @@ class _NotesPageState extends State<_NotesPage> {
         );
         await _reload();
       } on ApiException catch (error) {
-        if (mounted) _showError(context, error);
+        if (mounted) showApiError(context, error);
       }
       return;
     }
     if (action == 'delete') {
-      final ok = await _confirmAction(
+      final ok = await confirmDestructive(
         context,
-        '删除文件夹',
-        '「${folder.name}」里的心得和附件会一起删掉。',
+        title: '删除文件夹',
+        message: '「${folder.name}」里的心得和附件会一起删掉。',
       );
       if (!ok || !mounted) return;
       try {
@@ -627,19 +548,19 @@ class _NotesPageState extends State<_NotesPage> {
         );
         await _reload();
       } on ApiException catch (error) {
-        if (mounted) _showError(context, error);
+        if (mounted) showApiError(context, error);
       }
     }
   }
 
   Future<void> _currentFolderMenu() async {
-    final action = await _pickNodeAction(context, const [
-      _NodeAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
-      _NodeAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
+    final action = await pickSheetAction(context, const [
+      AiSheetAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
+      AiSheetAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
     ]);
     if (action == null || !mounted) return;
     if (action == 'rename') {
-      final name = await _promptName(context, '重命名文件夹', initial: _folder.name);
+      final name = await promptText(context, title: '重命名文件夹', initial: _folder.name);
       if (name == null || name.isEmpty || !mounted) return;
       try {
         await widget.controller.api.sendJson(
@@ -651,15 +572,15 @@ class _NotesPageState extends State<_NotesPage> {
         await widget.reloadTree();
         if (mounted) Navigator.of(context).pop();
       } on ApiException catch (error) {
-        if (mounted) _showError(context, error);
+        if (mounted) showApiError(context, error);
       }
       return;
     }
     if (action == 'delete') {
-      final ok = await _confirmAction(
+      final ok = await confirmDestructive(
         context,
-        '删除文件夹',
-        '「${_folder.name}」里的心得和附件会一起删掉。',
+        title: '删除文件夹',
+        message: '「${_folder.name}」里的心得和附件会一起删掉。',
       );
       if (!ok || !mounted) return;
       try {
@@ -671,17 +592,14 @@ class _NotesPageState extends State<_NotesPage> {
         await widget.reloadTree();
         if (mounted) Navigator.of(context).pop();
       } on ApiException catch (error) {
-        if (mounted) _showError(context, error);
+        if (mounted) showApiError(context, error);
       }
     }
   }
 
   Future<void> _publish() async {
     if (_busy || _draft.text.trim().isEmpty) return;
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => const _NameDialog(title: '标题', label: '标题'),
-    );
+    final title = await promptText(context, title: '标题', label: '标题', confirmLabel: '存下');
     if (title == null || title.trim().isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
@@ -699,8 +617,7 @@ class _NotesPageState extends State<_NotesPage> {
       await _reload();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -861,51 +778,6 @@ class _GroupLabel extends StatelessWidget {
               letterSpacing: 0.4,
             ),
       ),
-    );
-  }
-}
-
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.label, this.initial = ''});
-
-  final String title;
-  final String label;
-  final String initial;
-
-  @override
-  State<_NameDialog> createState() => _NameDialogState();
-}
-
-class _NameDialogState extends State<_NameDialog> {
-  late final TextEditingController _controller =
-      TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        decoration: InputDecoration(labelText: widget.label),
-        inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'[/\\]'))],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, _controller.text.trim()),
-          child: const Text('确定'),
-        ),
-      ],
     );
   }
 }

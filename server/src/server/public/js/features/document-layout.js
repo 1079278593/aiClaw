@@ -73,12 +73,3 @@ export function initChatRailResizeHandle() {
     window.addEventListener("mouseup", onUp);
   });
 }
-
-// Kept for backwards compatibility with older call sites.
-export function initSidebarResizeHandle() {
-  // no-op: explorer width is managed by initDocExplorerResizeHandle
-}
-
-export function getDocRailWidth() {
-  return chatPanelWidth;
-}

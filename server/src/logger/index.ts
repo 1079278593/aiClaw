@@ -55,7 +55,6 @@ export class Logger {
   }
 
   private formatMessage(
-    level: LogLevel,
     config: LogLevelConfig,
     message: string,
     data?: Record<string, unknown>
@@ -71,7 +70,7 @@ export class Logger {
     }
 
     const config = LOG_LEVELS[level];
-    const formattedMessage = this.formatMessage(level, config, message, data);
+    const formattedMessage = this.formatMessage(config, message, data);
 
     // Console output with colors
     if (this.enableConsole) {

@@ -32,8 +32,9 @@
 
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { readTextIfExists, writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
 import {
   ARCHIVE_KEEP,
@@ -76,35 +77,12 @@ function newId(): string {
 }
 
 /**
- * 原子写：写临时文件再 rename，避免读到半个文件。
- *
- * 临时名**必须每次唯一**。这里踩过一个坑：原来用 `${file}.${process.pid}.tmp`，
- * 在容器里 PID 恒为 1，同一进程内的并发写就抢同一个临时文件——
- * 前一个 rename 把它移走后，后一个 rename 直接 ENOENT，
- * 表现为「记忆写入报错」且 `index.jsonl` 被写成 0 字节。
- * 并发是真实存在的：一轮对话里 `markInjected` 与记忆写入可能同时发生。
+ * 原子写与容错读已收敛到 `../atomic.js`（全仓 10 处同款实现，只有那里处理了
+ * 「临时名必须唯一」——这条约束最早就是在 memory 这一层被并发写打出来的）。
+ * 这里保留短名做本地别名，避免逐个调用点改名。
  */
-async function writeAtomic(file: string, content: string): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await writeFile(tmp, content, "utf-8");
-    await rename(tmp, file);
-  } catch (error) {
-    // 失败时清掉临时文件，避免残留一堆 .tmp
-    await rm(tmp, { force: true }).catch(() => undefined);
-    throw error;
-  }
-}
-
-async function readText(file: string): Promise<string> {
-  try {
-    return await readFile(file, "utf-8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-    throw error;
-  }
-}
+const writeAtomic = writeFileAtomic;
+const readText = readTextIfExists;
 
 /**
  * 按文件路径串行化「读-改-写」。

@@ -5,6 +5,7 @@ import '../src/app_controller.dart';
 import '../src/reflection_groups.dart';
 import 'ai_theme.dart';
 import 'chat_page.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 
 class SessionListPage extends StatefulWidget {
@@ -86,18 +87,12 @@ class _SessionListPageState extends State<SessionListPage> {
   }
 
   Future<void> _delete(SessionSummary session) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除会话'),
-        content: Text('删除「${session.title.isEmpty ? '未命名' : session.title}」？'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
-        ],
-      ),
+    final confirmed = await confirmDestructive(
+      context,
+      title: '删除会话',
+      message: '删除「${session.title.isEmpty ? '未命名' : session.title}」？',
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await widget.controller.deleteSession(session.id);
     } on ApiException catch (error) {

@@ -17,8 +17,9 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
 import { ARCHIVE_KEEP } from "../memory/types.js";
 import {
@@ -129,21 +130,10 @@ export async function readOverview(userDataDir?: string): Promise<string> {
 }
 
 /**
- * 原子写一个文件。
- *
- * tmp 名带 pid 与随机后缀：两个并发请求写同一路径时，
- * 固定的 `.tmp` 名会让它们互相覆盖对方的半成品。
+ * 原子写一个文件（实现在 `../atomic.js`，与记忆、索引、提案共用一套临时名规则）。
  */
 async function atomicWrite(abs: string, content: string): Promise<void> {
-  await mkdir(path.dirname(abs), { recursive: true });
-  const tmp = `${abs}.${process.pid}.${randomBytes(3).toString("hex")}.tmp`;
-  try {
-    await writeFile(tmp, content, "utf-8");
-    await rename(tmp, abs);
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => undefined);
-    throw error;
-  }
+  await writeFileAtomic(abs, content);
 }
 
 /** 归档戳：毫秒精度 + 随机后缀，避免同一秒内连续刷新同名（与 memory 同一个坑）。 */

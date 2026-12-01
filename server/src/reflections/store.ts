@@ -6,15 +6,14 @@
  * 不重试、不回滚、不冒泡成错误。
  */
 
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
 import {
   compareNameZh,
   createIndexWriter,
   ensureIndexFiles,
-  isAssetsDirName as isIndexAssetsDirName,
   isSystemMetaFile,
   listChildEntries,
   noopIndexWriter,
@@ -692,9 +691,7 @@ async function uniqueMdPath(
 }
 
 async function writeAtomic(file: string, content: string): Promise<void> {
-  const tmp = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(tmp, content, "utf-8");
-  await rename(tmp, file);
+  await writeFileAtomic(file, content);
 }
 
 async function assertRealFolder(folderPath: string, userDataDir?: string): Promise<{ relativePath: string; absolutePath: string }> {

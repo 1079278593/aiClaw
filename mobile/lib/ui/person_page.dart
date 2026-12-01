@@ -11,6 +11,7 @@ import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/frontmatter.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 import 'chat_page.dart';
 import 'person_drawer.dart';
@@ -387,8 +388,7 @@ class _PersonPageState extends State<PersonPage>
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -564,8 +564,7 @@ class _PersonPageState extends State<PersonPage>
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
     }
   }
@@ -587,8 +586,7 @@ class _PersonPageState extends State<PersonPage>
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
     }
   }
@@ -621,30 +619,18 @@ class _PersonPageState extends State<PersonPage>
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
     }
   }
 
   Future<void> _deleteEntry(_RawEntry entry) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        content: const Text('删除这条'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final ok = await confirmDestructive(
+      context,
+      title: '删除这条',
+      message: '这条原文会从记录里移除，摘要不会因此重算。',
     );
-    if (ok != true) return;
+    if (!ok) return;
     await widget.controller.api.sendJson(
       'DELETE',
       apiUri(
@@ -672,8 +658,7 @@ class _PersonPageState extends State<PersonPage>
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        showApiError(context, error);
       }
     }
   }
