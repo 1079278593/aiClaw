@@ -135,9 +135,12 @@ class _ChatPageState extends State<ChatPage> {
       _input.text.isEmpty &&
       widget.controller.machine.current?.isStreaming != true;
 
-  void _onVoiceDown(LongPressStartDetails details) {
+  void _onVoiceDown(Offset origin) {
     if (!_voiceAllowed) return;
-    _voiceStartY = details.globalPosition.dy;
+    // 按下时输入框已经拿到焦点，键盘会跟着弹出来：录音期间要收掉，
+    // 否则浮层下面顶着一块键盘，屏幕也被压缩了。
+    FocusManager.instance.primaryFocus?.unfocus();
+    _voiceStartY = origin.dy;
     _voiceArmed = true;
     _voiceCancelling = false;
     // 浮层立刻出现：用户要马上知道「按住了，可以说话」。
@@ -165,10 +168,10 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _onVoiceMove(LongPressMoveUpdateDetails details) {
+  void _onVoiceMove(Offset position) {
     if (!_voiceHolding) return;
     final cancelling = shouldCancelVoice(
-      details.globalPosition.dy - _voiceStartY,
+      position.dy - _voiceStartY,
       MediaQuery.sizeOf(context).height,
     );
     if (cancelling != _voiceCancelling) {
@@ -176,7 +179,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _onVoiceUp(LongPressEndDetails details) async {
+  Future<void> _onVoiceUp() async {
     if (!_voiceHolding) return;
     // 没真开始录音：多半是点了一下，直接收掉浮层。
     if (!_voice.isRecording) {
@@ -339,8 +342,9 @@ class _ChatPageState extends State<ChatPage> {
                       onPointerMove: (event) {
                         final origin = _pressOrigin;
                         if (origin == null) return;
-                        if ((event.position - origin).distance > 10)
+                        if ((event.position - origin).distance > 10) {
                           _pointerMoved = true;
+                        }
                       },
                       onPointerUp: (_) {
                         _pressOrigin = null;
@@ -477,16 +481,21 @@ class _ChatPageState extends State<ChatPage> {
                                 //
                                 // 长按空输入框 = 按住说话。输入框里有字时把长按还给
                                 // 输入框自己（选词/全选），不抢手势。
-                                child: GestureDetector(
-                                  onLongPressStart: _onVoiceDown,
-                                  onLongPressMoveUpdate: _onVoiceMove,
-                                  onLongPressEnd: _onVoiceUp,
-                                  onLongPressCancel: _onVoiceCancel,
+                                child: VoiceHoldDetector(
+                                  enabled: _voiceAllowed,
+                                  onHoldStart: _onVoiceDown,
+                                  onHoldMove: _onVoiceMove,
+                                  onHoldEnd: _onVoiceUp,
+                                  onHoldCancel: _onVoiceCancel,
                                   child: TextField(
                                     controller: _input,
                                     minLines: 1,
                                     maxLines: 5,
                                     onTapOutside: (_) {},
+                                    // 空输入框没有可选的文字，长按却仍会让
+                                    // `EditableText` 弹放大镜 / 选择手柄，压在我们
+                                    // 那层录音浮层上面。禁用选择不动输入能力。
+                                    enableInteractiveSelection: !_voiceAllowed,
                                     decoration: InputDecoration(
                                       hintText: _input.text.isEmpty
                                           ? '输入消息，@ 选文件，长按说话'
@@ -775,8 +784,9 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _truncate(DisplayMessage message) async {
     if (message.role != 'user' ||
         message.id.startsWith('local-') ||
-        message.id.isEmpty)
+        message.id.isEmpty) {
       return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1469,8 +1479,9 @@ class _ChatImage extends StatelessWidget {
       if (bytes == null) return const Text('图片');
       return Image.memory(bytes, height: 180, fit: BoxFit.contain);
     }
-    if (image.inline)
+    if (image.inline) {
       return Image.network(image.url, height: 180, fit: BoxFit.contain);
+    }
     final path = image.path;
     if (path == null || path.isEmpty) return const Text('图片');
     return FutureBuilder<Uint8List>(
@@ -1479,8 +1490,9 @@ class _ChatImage extends StatelessWidget {
         token: controller.token,
       ),
       builder: (context, snapshot) {
-        if (snapshot.hasData)
+        if (snapshot.hasData) {
           return Image.memory(snapshot.data!, height: 180, fit: BoxFit.contain);
+        }
         if (snapshot.hasError) return const Text('图片加载失败');
         return const SizedBox(
           height: 48,

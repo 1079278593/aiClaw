@@ -87,6 +87,124 @@ class VoiceRecorder {
   Future<void> dispose() => _recorder.dispose();
 }
 
+/// 「长按某个区域开始说话」的指针判定。
+///
+/// 为什么不直接用 `GestureDetector(onLongPressStart: ...)` 包住输入框：
+/// `TextField` / `EditableText` 内部自带 `TextSelectionGestureDetector`，
+/// 它的长按识别器和外层同时进入手势竞技场，而子节点先注册、先胜出，
+/// 结果就是外层回调**永远不触发**（输入框为空时表现为长按毫无反应）。
+///
+/// `Listener` 走的是 hit-test 通道，不进竞技场，路径上的父节点一定能收到
+/// 指针事件，所以这里自己掐 [holdDelay] 判定长按，并且：
+/// - 判定前手指位移超过 [kVoiceDragTolerance] 就当作滚动/选词，不抢；
+/// - 判定成功后立刻通知调用方收起键盘（否则会一边录音一边弹着键盘）。
+class VoiceHoldDetector extends StatefulWidget {
+  const VoiceHoldDetector({
+    super.key,
+    required this.enabled,
+    required this.child,
+    required this.onHoldStart,
+    required this.onHoldMove,
+    required this.onHoldEnd,
+    required this.onHoldCancel,
+    this.holdDelay = kVoiceMinHold,
+  });
+
+  /// 是否允许长按说话。输入框里有字时传 false，把长按还给选词菜单。
+  final bool enabled;
+
+  /// 被包裹的区域（通常是输入框）。
+  final Widget child;
+
+  /// 长按判定通过，开始说话。参数是按下的全局位置。
+  final ValueChanged<Offset> onHoldStart;
+
+  /// 按住期间手指移动。参数是当前全局位置。
+  final ValueChanged<Offset> onHoldMove;
+
+  /// 手指抬起。
+  final VoidCallback onHoldEnd;
+
+  /// 指针被系统取消，或判定前就滑开了。
+  final VoidCallback onHoldCancel;
+
+  final Duration holdDelay;
+
+  @override
+  State<VoiceHoldDetector> createState() => _VoiceHoldDetectorState();
+}
+
+class _VoiceHoldDetectorState extends State<VoiceHoldDetector> {
+  Timer? _timer;
+  Offset? _origin;
+
+  /// 长按已经判定通过，这次按下进入说话流程。
+  var _holding = false;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _down(PointerDownEvent event) {
+    if (!widget.enabled) return;
+    _origin = event.position;
+    _holding = false;
+    _timer?.cancel();
+    _timer = Timer(widget.holdDelay, () {
+      final origin = _origin;
+      if (origin == null || !mounted) return;
+      _holding = true;
+      widget.onHoldStart(origin);
+    });
+  }
+
+  void _move(PointerMoveEvent event) {
+    final origin = _origin;
+    if (origin == null) return;
+    if (!_holding) {
+      // 还没到长按时长就滑开了：用户是在滚列表或在文本里选词，不是要说话。
+      if ((event.position - origin).distance > kVoiceDragTolerance) {
+        _timer?.cancel();
+        _origin = null;
+      }
+      return;
+    }
+    widget.onHoldMove(event.position);
+  }
+
+  void _up(PointerUpEvent event) {
+    _timer?.cancel();
+    _origin = null;
+    if (!_holding) return;
+    _holding = false;
+    widget.onHoldEnd();
+  }
+
+  void _cancel(PointerCancelEvent event) {
+    _timer?.cancel();
+    final wasHolding = _holding;
+    _origin = null;
+    _holding = false;
+    if (wasHolding) widget.onHoldCancel();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _down,
+      onPointerMove: _move,
+      onPointerUp: _up,
+      onPointerCancel: _cancel,
+      child: widget.child,
+    );
+  }
+}
+
+/// 判定长按前允许的手指抖动。超过它说明不是「按住不动」。
+const double kVoiceDragTolerance = 12;
+
 /// 录音时的全屏浮层。
 ///
 /// 必须有这一层：用户按住屏幕后看不见自己的输入框，不知道松手会发生什么。

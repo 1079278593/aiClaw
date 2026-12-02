@@ -126,6 +126,8 @@ class _PersonPageState extends State<PersonPage>
   /// 档案输入框是否聚焦。聚焦时才需要「收起键盘」这个出口。
   var _profileFocused = false;
   var _listening = false;
+  /// 手指还按在输入框上（长按说话进行中）。
+  var _voiceHolding = false;
   var _closed = false;
   String? _error;
   String? _selectedText;
@@ -406,13 +408,14 @@ class _PersonPageState extends State<PersonPage>
       await _endSpeech(commit: true);
       return;
     }
+    if (_transcribing) return;
     _voiceBase = _input.text;
-    _inputFocus.requestFocus();
     _setListening(true);
     final started = await _voice.start();
     if (!started) {
       _setListening(false);
       if (mounted) {
+        _voiceHolding = false;
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('需要麦克风权限')));
       }
@@ -423,6 +426,34 @@ class _PersonPageState extends State<PersonPage>
     _voiceTicker = Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (!_closed && _listening) setState(() {});
     });
+  }
+
+  // ── 输入框长按说话 ────────────────────────────────────────
+  //
+  // 和聊天页同一套触发通道（`VoiceHoldDetector`）：`TextField` 自带的长按
+  // 识别器会赢下手势竞技场，包一层 `GestureDetector` 在本机上是收不到回调的。
+  // 只是那一页长按是为了发给 AI，这一页长按是为了记一条原话。
+
+  /// 输入框里有字时长按是选词，不抢。
+  bool get _voiceAllowed =>
+      _input.text.isEmpty && !_listening && !_transcribing && !_saving;
+
+  void _onVoiceDown(Offset origin) {
+    if (!_voiceAllowed) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _voiceHolding = true);
+    // 录音和识别都走 `_listen` / `_endSpeech`，浮层只负责「按住中」的反馈。
+    unawaited(_listen());
+  }
+
+  void _onVoiceUp() async {
+    if (_listening) await _endSpeech(commit: true);
+    if (mounted) setState(() => _voiceHolding = false);
+  }
+
+  void _onVoiceCancel() async {
+    if (_listening) await _endSpeech(commit: false);
+    if (mounted) setState(() => _voiceHolding = false);
   }
 
   /// 结束录音并走 FunASR 识别。
@@ -962,7 +993,19 @@ class _PersonPageState extends State<PersonPage>
       // 默认热区只有 20，太窄不好触发，放宽到 56：系统手势会跟着手指走，
       // 比「甩一下才弹」自然。正文里的横向拖选不受影响，因为热区只贴右边缘。
       drawerEdgeDragWidth: 56,
-      body: content,
+      // 长按录音时盖一层浮层：手指压着屏幕，用户看不见自己在说什么，
+      // 只能靠这层告诉他「按住了 / 松开发送 / 已经录了多久」。
+      body: Stack(
+        children: [
+          content,
+          if (_voiceHolding || _listening)
+            VoiceHoldOverlay(
+              elapsed: _voice.elapsed,
+              cancelling: false,
+              transcribing: _transcribing,
+            ),
+        ],
+      ),
     );
   }
 
@@ -1267,16 +1310,25 @@ class _PersonPageState extends State<PersonPage>
                   icon: const Icon(Icons.photo_outlined),
                 ),
                 Expanded(
-                  child: TextField(
-                    controller: _input,
-                    focusNode: _inputFocus,
-                    scrollController: _inputScroll,
-                    minLines: 1,
-                    maxLines: 5,
-                    // 三档不是「谁说的」三个并列选项：前两档是原话（标说话人），
-                    // 自述是我写下的经过/想法。提示语按档变化，说清这一条会存成什么。
-                    decoration: InputDecoration(
-                      hintText: _draft.note ? '写下经过、想法或情境' : '记一句原话',
+                  child: VoiceHoldDetector(
+                    enabled: _voiceAllowed,
+                    onHoldStart: _onVoiceDown,
+                    onHoldMove: (_) {},
+                    onHoldEnd: _onVoiceUp,
+                    onHoldCancel: _onVoiceCancel,
+                    child: TextField(
+                      controller: _input,
+                      focusNode: _inputFocus,
+                      scrollController: _inputScroll,
+                      minLines: 1,
+                      maxLines: 5,
+                      // 空输入框长按是说话，不该同时弹系统的放大镜 / 选择手柄。
+                      enableInteractiveSelection: !_voiceAllowed,
+                      // 三档不是「谁说的」三个并列选项：前两档是原话（标说话人），
+                      // 自述是我写下的经过/想法。提示语按档变化，说清这一条会存成什么。
+                      decoration: InputDecoration(
+                        hintText: _draft.note ? '写下经过、想法或情境' : '记一句原话',
+                      ),
                     ),
                   ),
                 ),
