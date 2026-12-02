@@ -25,6 +25,7 @@
 - 测试文件通常与源码同目录，命名为 `*.test.ts`。
 
 ## 专项设计
+- 语音识别（ASR）接入方案与 NAS 服务配置：`server/docs/asr_plan.md`
 - Provider 配置、模型能力和 thinking 参数：`server/docs/provider_api.md`
 - 对话截断、压缩、系统提示词和上下文控制：`server/docs/conversation_control_logic.md`
 - 对话循环（ReAct / Function Calling）、上下文装配时序与 token 累积：`server/docs/chat_loop_and_context.md`

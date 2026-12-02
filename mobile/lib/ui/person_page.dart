@@ -3,14 +3,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import '../src/asr_client.dart';
 import '../src/frontmatter.dart';
 import 'ai_theme.dart';
+import 'voice_input.dart';
 import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 import 'chat_page.dart';
@@ -98,9 +97,19 @@ class _PersonPageState extends State<PersonPage>
   final _inputFocus = FocusNode();
   final _profileEditor = TextEditingController();
   final _profileFocus = FocusNode();
-  final _speech = SpeechToText();
   final _soundLevel = ValueNotifier<double>(0);
   late final AnimationController _pulse;
+  /// 按住说话的录音会话。人页只用来识别，录到的音频不长期保存。
+  final _voice = VoiceRecorder();
+  Timer? _voiceTicker;
+  /// 识别中：输入框内显示三点。
+  var _transcribing = false;
+  /// 识别失败的原因，非空时输入框下方显示重试。
+  String? _transcribeError;
+  /// 失败时服务端留着的音频 id。
+  String? _transcribeClipId;
+  /// 这次录音要接在哪个已有文本后面。
+  var _voiceBase = '';
   var _pane = PersonPane.profile;
   var _name = '';
   var _profile = '';
@@ -117,11 +126,7 @@ class _PersonPageState extends State<PersonPage>
   /// 档案输入框是否聚焦。聚焦时才需要「收起键盘」这个出口。
   var _profileFocused = false;
   var _listening = false;
-  var _speechPartial = false;
-  var _commitSpeech = false;
-  var _speechBase = '';
   var _closed = false;
-  var _tailScheduled = false;
   String? _error;
   String? _selectedText;
   String? _selectedPath;
@@ -166,13 +171,14 @@ class _PersonPageState extends State<PersonPage>
   void dispose() {
     _closed = true;
     _organizePoll?.cancel();
+    _voiceTicker?.cancel();
     widget.controller.leavePersonChat();
     _pulse.dispose();
     _soundLevel.dispose();
     _inputScroll.dispose();
     _inputFocus.dispose();
     _profileFocus.dispose();
-    if (_speech.isListening) _speech.cancel();
+    unawaited(_voice.dispose());
     widget.controller.removeListener(_onController);
     _input.dispose();
     _profileEditor.dispose();
@@ -180,7 +186,7 @@ class _PersonPageState extends State<PersonPage>
   }
 
   void _rememberDraft() {
-    if (_speechPartial) return;
+    if (_transcribing) return;
     _draft.text = _input.text;
   }
 
@@ -400,94 +406,161 @@ class _PersonPageState extends State<PersonPage>
       await _endSpeech(commit: true);
       return;
     }
-    var available = false;
-    try {
-      available = await _speech.initialize(
-        onStatus: _onSpeechStatus,
-        onError: _onSpeechError,
-      );
-    } catch (_) {
-      available = false;
-    }
-    if (!available) {
+    _voiceBase = _input.text;
+    _inputFocus.requestFocus();
+    _setListening(true);
+    final started = await _voice.start();
+    if (!started) {
+      _setListening(false);
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('需要语音识别权限')));
+            .showSnackBar(const SnackBar(content: Text('需要麦克风权限')));
       }
       return;
     }
-    _speechBase = _input.text;
-    _commitSpeech = false;
-    _inputFocus.requestFocus();
-    _setListening(true);
-    try {
-      await _speech.listen(
-        listenOptions: SpeechListenOptions(
-          localeId: 'zh_CN',
-          listenMode: ListenMode.dictation,
-          partialResults: true,
-        ),
-        onResult: _onSpeechResult,
-        onSoundLevelChange: (level) {
-          if (!_closed) _soundLevel.value = level;
-        },
-      );
-    } catch (_) {
-      _settleSpeech(commit: false);
-    }
-  }
-
-  void _onSpeechResult(SpeechRecognitionResult result) {
-    if (_closed) return;
-    _speechPartial = !result.finalResult;
-    final next = speechFieldValue(_speechBase, result.recognizedWords);
-    _input.value = next;
-    _scheduleSpeechTail();
-    if (result.finalResult) {
-      _speechPartial = false;
-      _draft.text = next.text;
-    }
-  }
-
-  void _scheduleSpeechTail() {
-    if (_tailScheduled) return;
-    _tailScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _tailScheduled = false;
-      if (_closed) return;
-      revealSpeechTail(_inputScroll);
+    // 松手前计时，浮层上要显示已经录了多久。
+    _voiceTicker?.cancel();
+    _voiceTicker = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!_closed && _listening) setState(() {});
     });
   }
 
-  void _onSpeechStatus(String status) {
-    if (_closed || !mounted) return;
-    if (status == SpeechToText.listeningStatus) {
-      _setListening(true);
+  /// 结束录音并走 FunASR 识别。
+  ///
+  /// 不再并行跑系统识别：两路结果会互相覆盖，而且系统识别对专有名词明显更差，
+  /// 这一页是「原话记录」，宁可等一秒也要字对。
+  Future<void> _endSpeech({required bool commit}) async {
+    _voiceTicker?.cancel();
+    final elapsed = _voice.elapsed;
+    if (!_voice.isRecording) {
+      _setListening(false);
       return;
     }
-    if (_listening) _settleSpeech(commit: _commitSpeech || !_speechPartial);
-  }
-
-  void _onSpeechError(SpeechRecognitionError error) {
-    if (_closed || !mounted || !error.permanent || !_listening) return;
-    _settleSpeech(commit: _commitSpeech);
-  }
-
-  Future<void> _endSpeech({required bool commit}) async {
-    _commitSpeech = commit;
-    if (_speech.isListening) await _speech.stop();
-    if (!_closed && _listening) _settleSpeech(commit: commit);
-  }
-
-  void _settleSpeech({required bool commit}) {
-    if (_closed) return;
-    if (!commit && _speechPartial) {
-      _input.value = speechFieldValue(_speechBase, '');
+    if (!commit || isVoiceTooShort(elapsed)) {
+      await _voice.cancel();
+      if (!_closed) _setListening(false);
+      return;
     }
-    _speechPartial = false;
-    _commitSpeech = false;
-    _draft.text = _input.text;
-    _setListening(false);
+    setState(() {
+      _listening = false;
+      _transcribing = true;
+    });
+    final bytes = await _voice.stop();
+    if (!_closed && bytes != null) {
+      await _applyTranscript(bytes);
+    }
+    if (!_closed) {
+      setState(() {
+        _transcribing = false;
+        _transcribeError = null;
+      });
+    }
+  }
+
+  Future<void> _applyTranscript(Uint8List bytes) async {
+    AsrOutcome outcome;
+    try {
+      outcome = await transcribeVoice(
+        client: widget.controller.asr,
+        baseUrl: widget.controller.baseUrl,
+        token: widget.controller.token,
+        bytes: bytes,
+      );
+    } on ApiException catch (error) {
+      outcome = AsrOutcome(
+        text: '',
+        failure: AsrFailure(message: error.message, statusCode: error.statusCode),
+      );
+    }
+    if (_closed) return;
+    if (outcome.failure != null) {
+      setState(() {
+        _transcribing = false;
+        _transcribeError = outcome.failure!.message;
+        _transcribeClipId = outcome.failure!.clipId;
+      });
+      return;
+    }
+    // 静音/太短：什么都没有，安静收场，不弹错。
+    if (outcome.isEmpty) {
+      setState(() {
+        _transcribing = false;
+        _transcribeError = null;
+      });
+      return;
+    }
+    final next = appendTranscript(_voiceBase, outcome.text);
+    _input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _draft.text = next;
+    _transcribeClipId = null;
+    setState(() {
+      _transcribing = false;
+      _transcribeError = null;
+    });
+    // 人物页是「记录」：识别完直接存一条，不用再点发送。
+    await _send();
+  }
+
+  /// 失败重试。服务端还留着那段音频，用户不用重说。
+  Future<void> _retryTranscript() async {
+    final clipId = _transcribeClipId;
+    if (clipId == null) return;
+    setState(() {
+      _transcribing = true;
+      _transcribeError = null;
+    });
+    AsrOutcome outcome;
+    try {
+      outcome = await widget.controller.asr.retry(
+        widget.controller.baseUrl,
+        token: widget.controller.token,
+        clipId: clipId,
+      );
+    } on ApiException catch (error) {
+      outcome = AsrOutcome(
+        text: '',
+        failure: AsrFailure(message: error.message, statusCode: error.statusCode, clipId: clipId),
+      );
+    }
+    if (_closed) return;
+    if (outcome.failure != null) {
+      setState(() {
+        _transcribing = false;
+        _transcribeError = outcome.failure!.message;
+        _transcribeClipId = outcome.failure!.clipId;
+      });
+      return;
+    }
+    if (outcome.isEmpty) {
+      setState(() {
+        _transcribing = false;
+        _transcribeError = null;
+      });
+      return;
+    }
+    final next = appendTranscript(_voiceBase, outcome.text);
+    _input.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _draft.text = next;
+    setState(() {
+      _transcribing = false;
+      _transcribeError = null;
+      _transcribeClipId = null;
+    });
+    await _send();
+  }
+
+  void _discardTranscript() {
+    setState(() {
+      _transcribeError = null;
+      _transcribeClipId = null;
+      _transcribing = false;
+    });
   }
 
   void _setListening(bool value) {
@@ -1213,6 +1286,28 @@ class _PersonPageState extends State<PersonPage>
                 ),
               ],
             ),
+            // 识别中 / 失败都贴在输入框下面：
+            // 放输入框里会和用户自己要打的字抢位置，放上方会把整行推上去。
+            if (_transcribing)
+              const Padding(
+                padding: EdgeInsets.only(top: 4, left: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TranscribingPlaceholder(),
+                ),
+              )
+            else if (_transcribeError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, left: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TranscribeFailure(
+                    message: _transcribeError!,
+                    onRetry: _transcribeClipId == null ? null : _retryTranscript,
+                    onDiscard: _discardTranscript,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

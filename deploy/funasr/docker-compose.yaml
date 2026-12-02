@@ -1,0 +1,42 @@
+services:
+  # 首次启动前把模型下载到挂载卷。
+  # 镜像里不带任何模型（/app/models 会被挂载覆盖），所以这一步不能省。
+  # 模型已存在时 snapshot_download 会直接复用缓存，不重下。
+  model-init:
+    image: falconia/sense-voice-openai-api:latest
+    container_name: sensevoice-model-init
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        from modelscope import snapshot_download
+        for repo in (
+            "iic/SenseVoiceSmall",
+            "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch",
+        ):
+            print(f"==> {repo}")
+            print(snapshot_download(repo, cache_dir="/app/models"))
+    volumes:
+      - /volume1/docker/funasr/models:/app/models   # 与 asr 服务共用同一个模型目录
+    restart: "no"
+
+  asr:
+    image: falconia/sense-voice-openai-api:latest
+    container_name: sensevoice-asr
+    restart: unless-stopped
+    ports:
+      - "9991:9991"   # 关键：左侧8000是NAS端口(可改)，右侧9991是容器内实际监听端口(必须为9991)
+    volumes:
+      - /volume1/docker/funasr/models:/app/models   # 确保此宿主机路径下确实存放了模型文件
+    environment:
+      - MODEL_BASE_PATH=/app/models                # 显式告诉程序模型的基础目录
+      - MODEL_PATH=/app/models/iic/SenseVoiceSmall # 显式指定SenseVoiceSmall模型的绝对路径
+      - DEVICE_TYPE=cpu
+      - CPU_NUM=4
+      - USE_ITN=true                               # 输出标点并把「七天」规范成「7天」
+      # VAD 必须关。开了之后服务会按停顿切段、逐段识别再拼接，段边界会把词切断：
+      # 实测 46 秒音频稳定出现「文档结构」→「文档结。够目录」。
+      # 关掉之后「整段静音返回『我。』」的幻觉由 aiclaw 侧按码率挡掉（见 src/asr/index.ts）。
+      - VAD_ENABLE=false
+    depends_on:
+      model-init:
+        condition: service_completed_successfully

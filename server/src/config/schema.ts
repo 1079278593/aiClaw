@@ -232,6 +232,45 @@ export const DEFAULT_FS_CONFIG = {
   confirm: "session" as const,
 };
 
+/**
+ * 语音识别（ASR）。默认关：不配置就完全走客户端原有的系统识别，
+ * 已有部署升级后行为不变。
+ *
+ * 服务端只做「收音频 → 转文本」，不做录音。服务是 OpenAI 兼容的
+ * `/v1/audio/transcriptions`，见 docs/asr_plan.md。
+ *
+ * 类型上 optional：`Config` 被不少测试与脚本用字面量构造，
+ * 强制必填会逼所有构造点加一个用不到的字段。运行时
+ * `loadConfig` 会把 DEFAULT_CONFIG.asr 补进来，所以生产路径一定有值。
+ */
+export const AsrConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** 例如 http://192.168.0.104:9991。空=未配置，等同 disabled。 */
+  baseUrl: z.string().default(""),
+  timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
+  /**
+   * 短于该时长的音频视为误触，直接返回空、不发网络请求。
+   * 默认 300ms：长按录音的误触阈值（参考微信 150ms，取更宽松的值）。
+   */
+  minAudioMs: z.number().int().min(0).max(10_000).default(300),
+  /**
+   * 识别结果去空白后短于该字数视为静音幻觉。
+   * 默认 1：一个字的输出在 300ms 以上音频里基本只可能是「我。」这类幻觉。
+   */
+  minTextLength: z.number().int().min(0).max(100).default(1),
+  /** 失败后临时音频保留多久，供客户端重试。默认 10 分钟。 */
+  retryTtlMs: z.number().int().min(0).max(3_600_000).default(600_000),
+});
+
+export const DEFAULT_ASR_CONFIG = {
+  enabled: false,
+  baseUrl: "",
+  timeoutMs: 60_000,
+  minAudioMs: 300,
+  minTextLength: 1,
+  retryTtlMs: 600_000,
+};
+
 export const DEFAULT_CONFIG = {
   providers: {
     zai: {
@@ -316,6 +355,7 @@ export const DEFAULT_CONFIG = {
   maxToolCalls: 10,
   server: DEFAULT_SERVER_CONFIG,
   fs: DEFAULT_FS_CONFIG,
+  asr: DEFAULT_ASR_CONFIG,
   tools: DEFAULT_TOOLS_CONFIG,
   compaction: {
     provider: "zai" as const,
@@ -362,7 +402,7 @@ export const ConfigSchema = z.object({
   maxToolCalls: z.number().int().min(1).default(DEFAULT_CONFIG.maxToolCalls),
   server: ServerConfigSchema.optional().default(DEFAULT_CONFIG.server),
   fs: FSConfigSchema.optional().default(DEFAULT_CONFIG.fs),
-  tools: ToolsConfigSchema.optional().default(DEFAULT_CONFIG.tools),
+  asr: AsrConfigSchema.optional(),  tools: ToolsConfigSchema.optional().default(DEFAULT_CONFIG.tools),
   appUpdate: AppUpdateConfigSchema.optional(),
   compaction: CompactionConfigSchema.default(DEFAULT_CONFIG.compaction),
 }).superRefine((config, ctx) => {
@@ -386,6 +426,15 @@ export type ThinkingOption = z.infer<typeof ThinkingOptionSchema>;
 export type ThinkingParams = z.infer<typeof ThinkingParamsSchema>;
 export type ProviderCredential = z.infer<typeof ProviderCredentialSchema>;
 export type ServerConfig = z.infer<typeof ServerConfigSchema>;
+export type AsrConfig = z.infer<typeof AsrConfigSchema>;
+
+/**
+ * 从配置读 ASR 设置，缺省回退到默认值（全关）。
+ * 配置加载后 `asr` 一定有值；这里兜底的是测试/脚本里手写的部分 Config 字面量。
+ */
+export function getAsrConfig(config: { asr?: AsrConfig }): AsrConfig {
+  return config.asr ?? DEFAULT_ASR_CONFIG;
+}
 export type FSConfig = z.infer<typeof FSConfigSchema>;
 export type FSPolicy = z.infer<typeof FSPolicySchema>;
 

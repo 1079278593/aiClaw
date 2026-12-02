@@ -8,14 +8,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/reflection_body.dart';
 import 'chat_page.dart';
 import 'ai_theme.dart';
+import 'voice_input.dart';
 import 'widgets/ai_dialogs.dart';
 import 'image_crop_page.dart';
 import 'widgets/ai_states.dart';
@@ -41,7 +40,6 @@ class _ReflectionPageState extends State<ReflectionPage> {
   final _body = TextEditingController();
   final _bodyFocus = FocusNode();
   final _recorder = AudioRecorder();
-  final _speech = SpeechToText();
   final _player = AudioPlayer();
   final _picker = ImagePicker();
 
@@ -53,8 +51,8 @@ class _ReflectionPageState extends State<ReflectionPage> {
   var _saveFailed = false;
   var _recording = false;
   var _uploadingMedia = false;
-  var _speechReady = false;
-  String _speechDraft = '';
+  /// 这一条录音正在识别。
+  var _transcribing = false;
   String? _transportSrc;
   String? _loadedSrc;
   StreamSubscription<PlayerState>? _playerSub;
@@ -98,7 +96,6 @@ class _ReflectionPageState extends State<ReflectionPage> {
     }
     unawaited(_recorder.dispose());
     unawaited(_player.dispose());
-    if (_speech.isListening) unawaited(_speech.cancel());
     _title.dispose();
     _body.dispose();
     _bodyFocus.dispose();
@@ -426,12 +423,6 @@ class _ReflectionPageState extends State<ReflectionPage> {
           .showSnackBar(const SnackBar(content: Text('需要麦克风权限')));
       return;
     }
-    if (!_speechReady) {
-      _speechReady = await _speech.initialize(
-        onError: (_) {},
-        onStatus: (_) {},
-      );
-    }
     final dir = await getTemporaryDirectory();
     final filePath =
         '${dir.path}/reflection_${DateTime.now().millisecondsSinceEpoch}.m4a';
@@ -443,29 +434,12 @@ class _ReflectionPageState extends State<ReflectionPage> {
       ),
       path: filePath,
     );
-    _speechDraft = '';
-    if (_speechReady) {
-      await _speech.listen(
-        listenOptions: SpeechListenOptions(
-          localeId: 'zh_CN',
-          listenMode: ListenMode.dictation,
-          partialResults: true,
-          cancelOnError: true,
-        ),
-        onResult: (SpeechRecognitionResult result) {
-          _speechDraft = result.recognizedWords;
-          if (mounted) setState(() {});
-        },
-      );
-    }
     if (!mounted) return;
     setState(() => _recording = true);
   }
 
   Future<void> _stopRecord() async {
     final recordedPath = await _recorder.stop();
-    if (_speech.isListening) await _speech.stop();
-    final transcript = _speechDraft.trim();
     if (!mounted) return;
     setState(() => _recording = false);
     if (recordedPath == null || recordedPath.isEmpty) return;
@@ -474,6 +448,12 @@ class _ReflectionPageState extends State<ReflectionPage> {
     setState(() => _uploadingMedia = true);
     try {
       final bytes = await File(recordedPath).readAsBytes();
+      // 先识别再上传：识别结果要跟音频一起落库（`transcript` 字段），
+      // 顺序反过来的话就得先传音频、再补写一次，多一次请求且中间状态不一致。
+      //
+      // 识别失败不阻塞音频上传：录音本身是有价值的，字可以以后再补，
+      // 但用户按了录音却发现「什么都没存上」会直接丢掉这段内容。
+      final transcript = await _transcribeForReflection(bytes);
       final payload = await widget.controller.api.postMultipart(
         apiUri(widget.controller.baseUrl, '/api/reflections/media'),
         token: widget.controller.token,
@@ -501,7 +481,36 @@ class _ReflectionPageState extends State<ReflectionPage> {
       try {
         await File(recordedPath).delete();
       } catch (_) {}
-      if (mounted) setState(() => _uploadingMedia = false);
+      if (mounted) {
+        setState(() {
+          _uploadingMedia = false;
+          _transcribing = false;
+        });
+      }
+    }
+  }
+
+  /// 心得页的识别：失败只提示，返回空字符串让音频照常上传。
+  Future<String> _transcribeForReflection(Uint8List bytes) async {
+    setState(() => _transcribing = true);
+    try {
+      final outcome = await transcribeVoice(
+        client: widget.controller.asr,
+        baseUrl: widget.controller.baseUrl,
+        token: widget.controller.token,
+        bytes: bytes,
+      );
+      if (outcome.isEmpty) return '';
+      return outcome.text;
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('语音识别失败：${error.message}，音频已保存')),
+        );
+      }
+      return '';
+    } finally {
+      if (mounted) setState(() => _transcribing = false);
     }
   }
 
@@ -746,14 +755,13 @@ class _ReflectionPageState extends State<ReflectionPage> {
                         onChanged: (_) => setState(() {}),
                       ),
                       ..._bodyPieces(bodyStyle),
-                      if (_recording && _speechDraft.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '转写草稿：$_speechDraft',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Theme.of(context).colorScheme.outline,
-                                ),
+                      // 录完才识别，所以这里显示的是「正在识别」而不是实时草稿。
+                      if (_transcribing)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TranscribingPlaceholder(label: '正在识别这段录音'),
                           ),
                         ),
                     ],

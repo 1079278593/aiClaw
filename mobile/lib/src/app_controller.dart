@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,11 +8,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
 import 'app_update.dart';
+import 'asr_client.dart';
 import 'chat_models.dart';
 import 'context_sources.dart';
 import 'live_socket.dart';
 import 'saved_account.dart';
 import 'session_machine.dart';
+import '../ui/voice_input.dart';
 
 class SessionSummary {
   SessionSummary({required this.id, required this.title, required this.updatedAt});
@@ -67,6 +70,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   final ApiClient api;
   final SessionMachine machine = SessionMachine();
   late final LiveSocket socket;
+
+  /// 语音识别。三个页面共用同一个实例：它只是 HTTP 客户端，无状态。
+  late final AsrClient asr = AsrClient(api);
+
   final personDrafts = <String, PersonDraft>{};
 
   PersonDraft draftForPerson(String id) => personDrafts.putIfAbsent(id, PersonDraft.new);
@@ -544,7 +551,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     final thinking = runtime?.lastThinkingEffort?.isNotEmpty == true
         ? runtime!.lastThinkingEffort!
         : draftThinking;
-    machine.runtimeOf(sessionId).messages.add(DisplayMessage(
+    final bubble = DisplayMessage(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}',
       role: 'user',
       text: outgoing.trim(),
@@ -553,12 +560,44 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
           : [
               for (final image in draftImages) ChatImage(url: image.url, path: image.path),
             ],
-    ));
+    );
+    machine.runtimeOf(sessionId).messages.add(bubble);
+    return _dispatchChat(
+      sessionId: sessionId,
+      active: active,
+      runtime: runtime,
+      outgoing: outgoing,
+      provider: provider,
+      model: model,
+      thinking: thinking,
+      person: person,
+      organize: organize,
+      bubble: bubble,
+    );
+  }
+
+  /// 把一条已经进列表的用户气泡真正发出去。
+  ///
+  /// 从 `sendChat` 里拆出来是为了让语音路径复用**同一条气泡**：
+  /// 识别完成时那条占位气泡已经在列表里了，如果再走一遍 `sendChat`，
+  /// 界面上会出现两条一样的话——一条识别结果、一条重复发送。
+  bool _dispatchChat({
+    required String sessionId,
+    required ServerConfig active,
+    required SessionRuntime? runtime,
+    required String outgoing,
+    required String provider,
+    required String model,
+    required String thinking,
+    required PersonConsult? person,
+    required bool organize,
+    required DisplayMessage bubble,
+  }) {
     final modelChoice = active.findModel(provider, model);
     List<Map<String, String>>? images;
     if (!organize && draftImages.isNotEmpty) {
       if (modelChoice?.vision != true) {
-        machine.runtimeOf(sessionId).messages.removeLast();
+        machine.runtimeOf(sessionId).messages.remove(bubble);
         machine.runtimeOf(sessionId).errorMessage = '当前模型不支持图片，请切换到视觉模型后再发送';
         notifyListeners();
         return false;
@@ -585,6 +624,157 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     if (person == null && attachDocument) selectedPreviewText = null;
     notifyListeners();
     return true;
+  }
+
+  /// 语音发送：先插一条「正在识别」的占位气泡，识别回来原地换成文字再发给 AI。
+  ///
+  /// 为什么要占位而不是先转完再插消息：识别通常要 1~5 秒，
+  /// 期间界面上什么都没有，用户会以为录音丢了、反复按。
+  /// 占位气泡本身就是「你的话已经收到」的确认。
+  ///
+  /// 返回占位消息的 id，失败时调用方靠它找到那条气泡重试。
+  String? beginVoiceMessage({
+    required String sessionId,
+    required Uint8List bytes,
+    PersonConsult? person,
+  }) {
+    if (!socket.isOpen) {
+      machine.runtimeOf(sessionId).errorMessage = '未连接';
+      notifyListeners();
+      return null;
+    }
+    final message = DisplayMessage(
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+      role: 'user',
+      transcribing: true,
+    );
+    machine.runtimeOf(sessionId).messages.add(message);
+    notifyListeners();
+    unawaited(_runVoiceMessage(
+      sessionId: sessionId,
+      message: message,
+      bytes: bytes,
+      person: person,
+    ));
+    return message.id;
+  }
+
+  /// 重试一条失败的语音消息。用服务端留着的 `clipId`，不需要重录。
+  Future<void> retryVoiceMessage({
+    required String sessionId,
+    required DisplayMessage message,
+    PersonConsult? person,
+  }) async {
+    final clipId = message.transcribeClipId;
+    if (clipId == null) return;
+    message
+      ..transcribeError = null
+      ..transcribing = true;
+    notifyListeners();
+    AsrOutcome outcome;
+    try {
+      outcome = await asr.retry(baseUrl, token: token, clipId: clipId);
+    } on ApiException catch (error) {
+      outcome = AsrOutcome(
+        text: '',
+        failure: AsrFailure(message: error.message, statusCode: error.statusCode, clipId: clipId),
+      );
+    }
+    _applyVoiceOutcome(sessionId: sessionId, message: message, outcome: outcome, person: person);
+  }
+
+  /// 放弃一条失败的语音消息，把气泡从列表里拿掉。
+  void discardVoiceMessage({required String sessionId, required DisplayMessage message}) {
+    machine.runtimeOf(sessionId).messages.remove(message);
+    notifyListeners();
+  }
+
+  Future<void> _runVoiceMessage({
+    required String sessionId,
+    required DisplayMessage message,
+    required Uint8List bytes,
+    PersonConsult? person,
+  }) async {
+    AsrOutcome outcome;
+    try {
+      outcome = await transcribeVoice(
+        client: asr,
+        baseUrl: baseUrl,
+        token: token,
+        bytes: bytes,
+      );
+    } on ApiException catch (error) {
+      // 连接层失败（离线/超时）没有 clipId，只能重录。
+      outcome = AsrOutcome(
+        text: '',
+        failure: AsrFailure(message: error.message, statusCode: error.statusCode),
+      );
+    }
+    _applyVoiceOutcome(sessionId: sessionId, message: message, outcome: outcome, person: person);
+  }
+
+  void _applyVoiceOutcome({
+    required String sessionId,
+    required DisplayMessage message,
+    required AsrOutcome outcome,
+    required PersonConsult? person,
+  }) {
+    if (outcome.failure != null) {
+      message
+        ..transcribing = false
+        ..transcribeError = outcome.failure!.message
+        ..transcribeClipId = outcome.failure!.clipId;
+      notifyListeners();
+      return;
+    }
+    // 静音/太短：不是错误，直接把占位气泡撤掉，不留一条空消息。
+    if (outcome.isEmpty) {
+      machine.runtimeOf(sessionId).messages.remove(message);
+      notifyListeners();
+      return;
+    }
+    message
+      ..transcribing = false
+      ..transcribeError = null
+      ..text = outcome.text
+      ..transcribeClipId = null;
+    notifyListeners();
+    // 识别完才真正发给 AI。复用这条占位气泡，不再插新的。
+    _sendExistingBubble(sessionId: sessionId, bubble: message, person: person);
+  }
+
+  /// 把一条已经显示在列表里的用户消息发出去（语音路径专用）。
+  bool _sendExistingBubble({
+    required String sessionId,
+    required DisplayMessage bubble,
+    PersonConsult? person,
+  }) {
+    final active = config;
+    if (active == null || !socket.isOpen) {
+      machine.runtimeOf(sessionId).errorMessage = socket.isOpen ? '配置未就绪' : '未连接';
+      notifyListeners();
+      return false;
+    }
+    final runtime = machine.current;
+    final provider = runtime?.lastProvider?.isNotEmpty == true
+        ? runtime!.lastProvider!
+        : draftProvider;
+    final model = runtime?.lastModel?.isNotEmpty == true ? runtime!.lastModel! : draftModel;
+    final thinking = runtime?.lastThinkingEffort?.isNotEmpty == true
+        ? runtime!.lastThinkingEffort!
+        : draftThinking;
+    return _dispatchChat(
+      sessionId: sessionId,
+      active: active,
+      runtime: runtime,
+      outgoing: bubble.text,
+      provider: provider,
+      model: model,
+      thinking: thinking,
+      person: person,
+      organize: false,
+      bubble: bubble,
+    );
   }
 
   String draftProvider = '';

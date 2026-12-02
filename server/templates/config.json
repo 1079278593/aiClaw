@@ -255,5 +255,13 @@
     "host": "127.0.0.1",
     "accessToken": "",
     "corsOrigins": []
+  },
+  "asr": {
+    "enabled": false,
+    "baseUrl": "",
+    "timeoutMs": 60000,
+    "minAudioMs": 300,
+    "minTextLength": 1,
+    "retryTtlMs": 600000
   }
 }

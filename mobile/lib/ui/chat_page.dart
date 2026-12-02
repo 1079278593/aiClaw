@@ -12,6 +12,7 @@ import '../src/chat_models.dart';
 import '../src/session_machine.dart';
 import 'ai_theme.dart';
 import 'experts_sheet.dart';
+import 'voice_input.dart';
 import 'widgets/ai_states.dart';
 
 class ChatPage extends StatefulWidget {
@@ -34,6 +35,7 @@ class ChatPage extends StatefulWidget {
   final VoidCallback? onHistory;
   final PersonConsult? consult;
   final VoidCallback? onOrganizeSent;
+
   /// 覆盖标题（心得对话用「心得对话」）。
   final String? title;
 
@@ -59,6 +61,26 @@ class _ChatPageState extends State<ChatPage> {
   Timer? _suggestTimer;
   List<FileHit> _files = [];
   List<CommandHit> _commands = [];
+
+  /// 按住说话的录音会话。只在输入框为空时启用。
+  final _voice = VoiceRecorder();
+
+  /// 正在按住（或松手后等识别）。
+  var _voiceHolding = false;
+  var _voiceCancelling = false;
+
+  /// 松手后等待识别返回。
+  var _voiceTranscribing = false;
+
+  /// 录音起点的全局纵坐标，用来判断上滑取消。
+  double _voiceStartY = 0;
+
+  /// 录音时长的实时显示。按住期间每 200ms 刷新一次浮层上的秒数。
+  var _voiceElapsed = Duration.zero;
+  Timer? _voiceTicker;
+
+  /// 这次按住是否已经真正开始录音（长按判定通过）。
+  var _voiceArmed = false;
 
   /// 消息区里最后一次按下的位置。用来区分「点一下」和「拖动滚动」：
   /// 抬起时离这里太远就当成滚动，不收键盘。
@@ -96,10 +118,116 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _suggestTimer?.cancel();
+    _voiceTicker?.cancel();
     widget.controller.removeListener(_stickToEnd);
     _input.dispose();
     _scroll.dispose();
+    unawaited(_voice.dispose());
     super.dispose();
+  }
+
+  // ── 按住说话 ───────────────────────────────────────────────
+  //
+  // 轻点打字、长按说话，同一个输入框两种手势（微信「按住说话」的做法）。
+  // 只在输入框为空时接管长按：里面有字时用户是在编辑，长按应该出选词菜单。
+
+  bool get _voiceAllowed =>
+      _input.text.isEmpty &&
+      widget.controller.machine.current?.isStreaming != true;
+
+  void _onVoiceDown(LongPressStartDetails details) {
+    if (!_voiceAllowed) return;
+    _voiceStartY = details.globalPosition.dy;
+    _voiceArmed = true;
+    _voiceCancelling = false;
+    // 浮层立刻出现：用户要马上知道「按住了，可以说话」。
+    // 这时还没真的开始录音，等过了长按阈值再 start。
+    setState(() => _voiceHolding = true);
+    _voiceTicker?.cancel();
+    _voiceTicker = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!mounted || !_voiceHolding) return;
+      setState(() => _voiceElapsed = _voice.elapsed);
+    });
+    unawaited(_startVoiceCapture());
+  }
+
+  Future<void> _startVoiceCapture() async {
+    // 先等一下，避免用户只是"点一下"就启动录音机（会触发权限弹窗和提示音）。
+    await Future<void>.delayed(kVoiceMinHold);
+    if (!mounted || !_voiceArmed || !_voiceHolding) return;
+    final started = await _voice.start();
+    if (!mounted) return;
+    if (!started) {
+      // 没权限：撤掉浮层并说明原因，不要静默失败。
+      _resetVoiceState();
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('需要麦克风权限')));
+    }
+  }
+
+  void _onVoiceMove(LongPressMoveUpdateDetails details) {
+    if (!_voiceHolding) return;
+    final cancelling = shouldCancelVoice(
+      details.globalPosition.dy - _voiceStartY,
+      MediaQuery.sizeOf(context).height,
+    );
+    if (cancelling != _voiceCancelling) {
+      setState(() => _voiceCancelling = cancelling);
+    }
+  }
+
+  Future<void> _onVoiceUp(LongPressEndDetails details) async {
+    if (!_voiceHolding) return;
+    // 没真开始录音：多半是点了一下，直接收掉浮层。
+    if (!_voice.isRecording) {
+      _resetVoiceState();
+      return;
+    }
+    final elapsed = _voice.elapsed;
+    final cancelling = _voiceCancelling;
+    if (cancelling || isVoiceTooShort(elapsed)) {
+      await _voice.cancel();
+      if (mounted) _resetVoiceState();
+      return;
+    }
+    setState(() {
+      _voiceHolding = false;
+      _voiceTranscribing = true;
+    });
+    final bytes = await _voice.stop();
+    _voiceTicker?.cancel();
+    if (!mounted) return;
+    if (bytes == null) {
+      _resetVoiceState();
+      return;
+    }
+    final sessionId = widget.controller.machine.currentSessionId;
+    _resetVoiceState();
+    if (sessionId == null || sessionId.isEmpty) return;
+    widget.controller.beginVoiceMessage(
+      sessionId: sessionId,
+      bytes: bytes,
+      person: widget.consult,
+    );
+  }
+
+  /// 用户中途松手前滑出了组件（`onDragCancel`）。
+  Future<void> _onVoiceCancel() async {
+    if (!_voiceHolding) return;
+    await _voice.cancel();
+    if (mounted) _resetVoiceState();
+  }
+
+  void _resetVoiceState() {
+    _voiceTicker?.cancel();
+    _voiceArmed = false;
+    if (!mounted) return;
+    setState(() {
+      _voiceHolding = false;
+      _voiceTranscribing = false;
+      _voiceCancelling = false;
+      _voiceElapsed = Duration.zero;
+    });
   }
 
   /// 是否已经做过「首次进入直接到底」。
@@ -163,181 +291,243 @@ class _ChatPageState extends State<ChatPage> {
                   toolbarHeight: 48,
                   automaticallyImplyLeading: !widget.embedded,
                   leading: widget.leading,
-                  title: Text(widget.title ?? (runtime.title?.isNotEmpty == true ? runtime.title! : '对话')),
+                  title: Text(
+                    widget.title ??
+                        (runtime.title?.isNotEmpty == true
+                            ? runtime.title!
+                            : '对话'),
+                  ),
                   actions: actions,
                 )
               : null,
-          body: Column(
+          body: Stack(
             children: [
-              // 断线时给一条顶部细线就够：整条 indeterminate 进度条横在页面顶上
-              // 会被读成「正在加载」，而它其实是一个可以持续很久的状态。
-              if (!widget.controller.socketConnected)
-                const LinearProgressIndicator(minHeight: 2),
-              if (machine.connectionError != null)
-                _Banner(text: machine.connectionError!, onClose: widget.controller.dismissConnectionError),
-              if (runtime.errorMessage != null)
-                _Banner(
-                  text: runtime.errorMessage!,
-                  onClose: () => widget.controller.dismissError(widget.sessionId),
-                ),
-              Expanded(
-                // 点消息区任何地方都收键盘：自己的气泡、对方的气泡、空白。
-                //
-                // 自己做而不是靠 `TextField.onTapOutside`：
-                // 1. 那个回调在测试 / 部分平台上的触发时机不一致（iOS 是按下就收，
-                //    Android 是 tap 后收），光靠它没法既「点就收」又「滚不收」。
-                // 2. 气泡里的内容是可选中文本时，它会在手势竞技场里吃掉 tap，
-                //    父级的 `onTap` 根本收不到。
-                //
-                // `Listener` 不进竞技场，路径上每个点都收得到；再用指针位移
-                // 区分「点」与「拖」：位移很小才算点，滑动看历史不动焦点。
-                child: Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: (event) {
-                    _pressOrigin = event.position;
-                    _pointerMoved = false;
-                  },
-                  onPointerMove: (event) {
-                    final origin = _pressOrigin;
-                    if (origin == null) return;
-                    if ((event.position - origin).distance > 10) _pointerMoved = true;
-                  },
-                  onPointerUp: (_) {
-                    _pressOrigin = null;
-                    if (_pointerMoved) return;
-                    FocusScope.of(context).unfocus();
-                    _clearSuggest();
-                  },
-                  onPointerCancel: (_) {
-                    _pressOrigin = null;
-                    _pointerMoved = false;
-                  },
-                  child: runtime.messages.isEmpty
-                      ? const AiEmptyState(
-                          icon: Icons.forum_outlined,
-                          title: '开始对话',
-                          detail: '输入问题，@ 选文件，/ 选命令。',
-                        )
-                      : ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.fromLTRB(
-                              AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s1),
-                          itemCount: runtime.messages.length,
-                          itemBuilder: (context, index) => _MessageTile(
-                            controller: widget.controller,
-                            message: runtime.messages[index],
-                            onRestart: () => _truncate(runtime.messages[index]),
-                          ),
-                        ),
-                ),
-              ),
-              if (_files.isNotEmpty || _commands.isNotEmpty)
-                SizedBox(
-                  height: 180,
-                  child: Material(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    child: ListView(
-                      children: [
-                        for (final file in _files)
-                          ListTile(
-                            title: Text(file.label),
-                            subtitle: Text(file.path),
-                            onTap: () => _insertAtCursor('@', file.path),
-                          ),
-                        for (final command in _commands)
-                          ListTile(title: Text(command.name), onTap: () => _insertAtCursor('/', command.name)),
-                      ],
+              Column(
+                children: [
+                  // 断线时给一条顶部细线就够：整条 indeterminate 进度条横在页面顶上
+                  // 会被读成「正在加载」，而它其实是一个可以持续很久的状态。
+                  if (!widget.controller.socketConnected)
+                    const LinearProgressIndicator(minHeight: 2),
+                  if (machine.connectionError != null)
+                    _Banner(
+                      text: machine.connectionError!,
+                      onClose: widget.controller.dismissConnectionError,
+                    ),
+                  if (runtime.errorMessage != null)
+                    _Banner(
+                      text: runtime.errorMessage!,
+                      onClose: () =>
+                          widget.controller.dismissError(widget.sessionId),
+                    ),
+                  Expanded(
+                    // 点消息区任何地方都收键盘：自己的气泡、对方的气泡、空白。
+                    //
+                    // 自己做而不是靠 `TextField.onTapOutside`：
+                    // 1. 那个回调在测试 / 部分平台上的触发时机不一致（iOS 是按下就收，
+                    //    Android 是 tap 后收），光靠它没法既「点就收」又「滚不收」。
+                    // 2. 气泡里的内容是可选中文本时，它会在手势竞技场里吃掉 tap，
+                    //    父级的 `onTap` 根本收不到。
+                    //
+                    // `Listener` 不进竞技场，路径上每个点都收得到；再用指针位移
+                    // 区分「点」与「拖」：位移很小才算点，滑动看历史不动焦点。
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (event) {
+                        _pressOrigin = event.position;
+                        _pointerMoved = false;
+                      },
+                      onPointerMove: (event) {
+                        final origin = _pressOrigin;
+                        if (origin == null) return;
+                        if ((event.position - origin).distance > 10)
+                          _pointerMoved = true;
+                      },
+                      onPointerUp: (_) {
+                        _pressOrigin = null;
+                        if (_pointerMoved) return;
+                        FocusScope.of(context).unfocus();
+                        _clearSuggest();
+                      },
+                      onPointerCancel: (_) {
+                        _pressOrigin = null;
+                        _pointerMoved = false;
+                      },
+                      child: runtime.messages.isEmpty
+                          ? const AiEmptyState(
+                              icon: Icons.forum_outlined,
+                              title: '开始对话',
+                              detail: '输入问题，@ 选文件，/ 选命令。',
+                            )
+                          : ListView.builder(
+                              controller: _scroll,
+                              padding: const EdgeInsets.fromLTRB(
+                                AiSpace.s2,
+                                AiSpace.s2,
+                                AiSpace.s2,
+                                AiSpace.s1,
+                              ),
+                              itemCount: runtime.messages.length,
+                              itemBuilder: (context, index) => _MessageTile(
+                                controller: widget.controller,
+                                message: runtime.messages[index],
+                                onRestart: () =>
+                                    _truncate(runtime.messages[index]),
+                              ),
+                            ),
                     ),
                   ),
-                ),
-              if (machine.permissionVisible && machine.currentSessionId == widget.sessionId)
-                _PermissionBar(controller: widget.controller),
-              SafeArea(
-                child: Padding(
-                  // 左右留 12 而不是 16：这一行在 320 宽屏上已经把 5 个 44 宽
-                  // 按钮 + 「整理」排满，再收 4 就会溢出。
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, AiSpace.s1),
-                  child: Column(
-                    children: [
-                      if (widget.controller.attachDocument && widget.controller.selectedPreviewText != null)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: InputChip(
-                            label: Text(widget.controller.selectedPreviewText!, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            onDeleted: widget.controller.clearSelectedPreview,
-                          ),
+                  if (_files.isNotEmpty || _commands.isNotEmpty)
+                    SizedBox(
+                      height: 180,
+                      child: Material(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerLow,
+                        child: ListView(
+                          children: [
+                            for (final file in _files)
+                              ListTile(
+                                title: Text(file.label),
+                                subtitle: Text(file.path),
+                                onTap: () => _insertAtCursor('@', file.path),
+                              ),
+                            for (final command in _commands)
+                              ListTile(
+                                title: Text(command.name),
+                                onTap: () => _insertAtCursor('/', command.name),
+                              ),
+                          ],
                         ),
-                      if (draftImages.isNotEmpty)
-                        SizedBox(
-                          height: 72,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            children: [
-                              for (final image in draftImages)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: Stack(
-                                    children: [
-                                      Image.memory(_bytesOf(image.url), width: 64, height: 64, fit: BoxFit.cover),
-                                      Positioned(
-                                        right: 0,
-                                        top: 0,
-                                        child: IconButton(
-                                          onPressed: () => widget.controller.removeDraftImage(image),
-                                          icon: const Icon(Icons.close, size: 16),
-                                        ),
+                      ),
+                    ),
+                  if (machine.permissionVisible &&
+                      machine.currentSessionId == widget.sessionId)
+                    _PermissionBar(controller: widget.controller),
+                  SafeArea(
+                    child: Padding(
+                      // 左右留 12 而不是 16：这一行在 320 宽屏上已经把 5 个 44 宽
+                      // 按钮 + 「整理」排满，再收 4 就会溢出。
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, AiSpace.s1),
+                      child: Column(
+                        children: [
+                          if (widget.controller.attachDocument &&
+                              widget.controller.selectedPreviewText != null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: InputChip(
+                                label: Text(
+                                  widget.controller.selectedPreviewText!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onDeleted:
+                                    widget.controller.clearSelectedPreview,
+                              ),
+                            ),
+                          if (draftImages.isNotEmpty)
+                            SizedBox(
+                              height: 72,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                children: [
+                                  for (final image in draftImages)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Stack(
+                                        children: [
+                                          Image.memory(
+                                            _bytesOf(image.url),
+                                            width: 64,
+                                            height: 64,
+                                            fit: BoxFit.cover,
+                                          ),
+                                          Positioned(
+                                            right: 0,
+                                            top: 0,
+                                            child: IconButton(
+                                              onPressed: () => widget.controller
+                                                  .removeDraftImage(image),
+                                              icon: const Icon(
+                                                Icons.close,
+                                                size: 16,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
+                                ],
+                              ),
+                            ),
+                          // 输入框上面只留一行：左边是「这一轮带了谁的档案」这个**事实**，
+                          // 右边是「整理」这个**动作**。
+                          //
+                          // 原来的写法是「图标 + 一句完整句子 + 一个大 TextButton」，
+                          // 而那句话永远是同一句（档案总是自动带上），等于每次都在
+                          // 重复同一句没有变化的说明，还占掉一行高度。
+                          // 事实用一个小徽章说清就够；动作收成一个紧凑按钮。
+                          _composerToolBar(streaming, runtime),
+                          Row(
+                            children: [
+                              Expanded(
+                                // 必须显式吃掉平台默认的 `onTapOutside`：
+                                // iOS / macOS 的默认实现是「按下就收键盘」，会在
+                                // 消息区的 Listener 判定之前把焦点拿掉，滑动看历史
+                                // 也会被它收掉。收键盘统一由消息区那个 Listener 负责。
+                                //
+                                // 长按空输入框 = 按住说话。输入框里有字时把长按还给
+                                // 输入框自己（选词/全选），不抢手势。
+                                child: GestureDetector(
+                                  onLongPressStart: _onVoiceDown,
+                                  onLongPressMoveUpdate: _onVoiceMove,
+                                  onLongPressEnd: _onVoiceUp,
+                                  onLongPressCancel: _onVoiceCancel,
+                                  child: TextField(
+                                    controller: _input,
+                                    minLines: 1,
+                                    maxLines: 5,
+                                    onTapOutside: (_) {},
+                                    decoration: InputDecoration(
+                                      hintText: _input.text.isEmpty
+                                          ? '输入消息，@ 选文件，长按说话'
+                                          : '输入消息，@ 选文件，/ 选命令',
+                                    ),
                                   ),
                                 ),
+                              ),
+                              // 模型 / 领域 / 附图 / 压缩 / 附带文档这几个入口已经
+                              // 上移到「整理」那一行，这里不再重复一个「⋯」菜单。
+                              IconButton(
+                                onPressed: () {
+                                  if (streaming) {
+                                    widget.controller.machine.cancelCurrent();
+                                    return;
+                                  }
+                                  final text = _input.text;
+                                  if (widget.controller.sendChat(
+                                    text,
+                                    person: widget.consult,
+                                  )) {
+                                    _input.clear();
+                                    _clearSuggest();
+                                  }
+                                },
+                                icon: Icon(streaming ? Icons.stop : Icons.send),
+                              ),
                             ],
-                          ),
-                        ),
-                      // 输入框上面只留一行：左边是「这一轮带了谁的档案」这个**事实**，
-                      // 右边是「整理」这个**动作**。
-                      //
-                      // 原来的写法是「图标 + 一句完整句子 + 一个大 TextButton」，
-                      // 而那句话永远是同一句（档案总是自动带上），等于每次都在
-                      // 重复同一句没有变化的说明，还占掉一行高度。
-                      // 事实用一个小徽章说清就够；动作收成一个紧凑按钮。
-                      _composerToolBar(streaming, runtime),
-                      Row(
-                        children: [
-                          Expanded(
-                            // 必须显式吃掉平台默认的 `onTapOutside`：
-                            // iOS / macOS 的默认实现是「按下就收键盘」，会在
-                            // 消息区的 Listener 判定之前把焦点拿掉，滑动看历史
-                            // 也会被它收掉。收键盘统一由消息区那个 Listener 负责。
-                            child: TextField(
-                              controller: _input,
-                              minLines: 1,
-                              maxLines: 5,
-                              onTapOutside: (_) {},
-                              decoration: const InputDecoration(hintText: '输入消息，@ 选文件，/ 选命令'),
-                            ),
-                          ),
-                          // 模型 / 领域 / 附图 / 压缩 / 附带文档这几个入口已经
-                          // 上移到「整理」那一行，这里不再重复一个「⋯」菜单。
-                          IconButton(
-                            onPressed: () {
-                              if (streaming) {
-                                widget.controller.machine.cancelCurrent();
-                                return;
-                              }
-                              final text = _input.text;
-                              if (widget.controller.sendChat(text, person: widget.consult)) {
-                                _input.clear();
-                                _clearSuggest();
-                              }
-                            },
-                            icon: Icon(streaming ? Icons.stop : Icons.send),
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
+              if (_voiceHolding || _voiceTranscribing)
+                VoiceHoldOverlay(
+                  elapsed: _voiceElapsed,
+                  cancelling: _voiceCancelling,
+                  transcribing: _voiceTranscribing,
+                ),
             ],
           ),
         );
@@ -368,7 +558,11 @@ class _ChatPageState extends State<ChatPage> {
               onPressed: canOrganize
                   ? () {
                       widget.onOrganizeSent?.call();
-                      widget.controller.sendChat('', person: consult, organize: true);
+                      widget.controller.sendChat(
+                        '',
+                        person: consult,
+                        organize: true,
+                      );
                     }
                   : null,
               style: TextButton.styleFrom(
@@ -406,11 +600,7 @@ class _ChatPageState extends State<ChatPage> {
             onPressed: _pickImage,
           ),
           const SizedBox(width: _barIconGap),
-          _barIcon(
-            icon: Icons.compress,
-            tooltip: '压缩',
-            onPressed: _compact,
-          ),
+          _barIcon(icon: Icons.compress, tooltip: '压缩', onPressed: _compact),
           const SizedBox(width: _barIconGap),
           // 这是个开关，不是按钮：用图标亮/暗表达状态，比塞进菜单里
           // 「开 / 关附带当前文档」那种要展开才知道当前值的写法更直接。
@@ -420,7 +610,9 @@ class _ChatPageState extends State<ChatPage> {
                 : Icons.attach_file_outlined,
             tooltip: widget.controller.attachDocument ? '已附带当前文档' : '附带当前文档',
             active: widget.controller.attachDocument,
-            onPressed: () => widget.controller.setAttachDocument(!widget.controller.attachDocument),
+            onPressed: () => widget.controller.setAttachDocument(
+              !widget.controller.attachDocument,
+            ),
           ),
         ],
       ),
@@ -455,7 +647,9 @@ class _ChatPageState extends State<ChatPage> {
         // SizedBox 定，否则默认 48 触摸区会把这个盒子撑破。
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(),
-        style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
       ),
     );
   }
@@ -472,7 +666,11 @@ class _ChatPageState extends State<ChatPage> {
   List<Widget> _actions() {
     return [
       if (widget.onHistory != null)
-        IconButton(onPressed: widget.onHistory, icon: const Icon(Icons.history), tooltip: '历史会话'),
+        IconButton(
+          onPressed: widget.onHistory,
+          icon: const Icon(Icons.history),
+          tooltip: '历史会话',
+        ),
       ...?widget.extraActions,
     ];
   }
@@ -504,7 +702,9 @@ class _ChatPageState extends State<ChatPage> {
             _commands = [];
           });
         } else {
-          final hits = await widget.controller.searchCommands(command?.group(1) ?? '');
+          final hits = await widget.controller.searchCommands(
+            command?.group(1) ?? '',
+          );
           if (!mounted) return;
           setState(() {
             _commands = hits;
@@ -533,7 +733,9 @@ class _ChatPageState extends State<ChatPage> {
     if (file == null) return;
     final bytes = await file.readAsBytes();
     final mime = file.mimeType ?? 'image/jpeg';
-    widget.controller.addDraftImage(ChatImage(url: 'data:$mime;base64,${base64Encode(bytes)}'));
+    widget.controller.addDraftImage(
+      ChatImage(url: 'data:$mime;base64,${base64Encode(bytes)}'),
+    );
   }
 
   Future<void> _compact() async {
@@ -548,8 +750,14 @@ class _ChatPageState extends State<ChatPage> {
           decoration: const InputDecoration(labelText: '保留最近轮数'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, rounds.text.trim()), child: const Text('压缩')),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, rounds.text.trim()),
+            child: const Text('压缩'),
+          ),
         ],
       ),
     );
@@ -565,15 +773,24 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _truncate(DisplayMessage message) async {
-    if (message.role != 'user' || message.id.startsWith('local-') || message.id.isEmpty) return;
+    if (message.role != 'user' ||
+        message.id.startsWith('local-') ||
+        message.id.isEmpty)
+      return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('从此重开'),
         content: const Text('这条消息之后的内容会被删掉。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('重开')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('重开'),
+          ),
         ],
       ),
     );
@@ -656,8 +873,14 @@ class _ModelSheet extends StatelessWidget {
     final chipRows = thinking.length <= 3 ? 1 : 2;
     final thinkingArea = thinking.isEmpty
         ? 0.0
-        : AiSpace.s1 + 1 + AiSpace.s1 + 20 + chipRows * 32 + (chipRows - 1) * AiSpace.s1;
-    final contentHeight = 40 + 20 + modelArea + thinkingArea + AiSpace.s1 + AiSpace.s2;
+        : AiSpace.s1 +
+              1 +
+              AiSpace.s1 +
+              20 +
+              chipRows * 32 +
+              (chipRows - 1) * AiSpace.s1;
+    final contentHeight =
+        40 + 20 + modelArea + thinkingArea + AiSpace.s1 + AiSpace.s2;
     final sheetHeight = contentHeight.clamp(280.0, screen * _maxHeightFactor);
 
     return SafeArea(
@@ -665,7 +888,12 @@ class _ModelSheet extends StatelessWidget {
       child: SizedBox(
         height: sheetHeight,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s2),
+          padding: const EdgeInsets.fromLTRB(
+            AiSpace.s2,
+            AiSpace.s1,
+            AiSpace.s2,
+            AiSpace.s2,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -703,8 +931,13 @@ class _ModelSheet extends StatelessWidget {
                     // 一列细分隔线：左右两栏都是列表，靠线分出「谁家的 / 哪一档」，
                     // 比再加两张卡片更省空间。
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
-                      child: SizedBox(width: 1, child: ColoredBox(color: scheme.outlineVariant)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AiSpace.s1,
+                      ),
+                      child: SizedBox(
+                        width: 1,
+                        child: ColoredBox(color: scheme.outlineVariant),
+                      ),
                     ),
                     Expanded(
                       child: Column(
@@ -720,7 +953,9 @@ class _ModelSheet extends StatelessWidget {
                           ),
                           if (thinking.isNotEmpty) ...[
                             Padding(
-                              padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
+                              padding: const EdgeInsets.symmetric(
+                                vertical: AiSpace.s1,
+                              ),
                               child: SizedBox(
                                 height: 1,
                                 child: ColoredBox(color: scheme.outlineVariant),
@@ -773,10 +1008,8 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: AiSpace.s1, bottom: 4),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: AiTokens.of(context).muted,
-              letterSpacing: 0.4,
-            ),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: AiTokens.of(context).muted, letterSpacing: 0.4),
       ),
     );
   }
@@ -811,7 +1044,9 @@ class _ProviderColumn extends StatelessWidget {
           // 左栏用「整行浅底」表达选中，不用勾：勾会让人以为还能多选。
           showCheck: false,
           background: active ? scheme.primaryContainer : null,
-          textColor: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+          textColor: active
+              ? scheme.onPrimaryContainer
+              : scheme.onSurfaceVariant,
           onTap: () => onPick(id),
         );
       },
@@ -841,7 +1076,9 @@ class _ModelColumn extends StatelessWidget {
       return Center(
         child: Text(
           '这家还没有模型',
-          style: theme.textTheme.bodySmall?.copyWith(color: AiTokens.of(context).muted),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: AiTokens.of(context).muted,
+          ),
         ),
       );
     }
@@ -857,7 +1094,9 @@ class _ModelColumn extends StatelessWidget {
           active: active,
           trailing: item.vision ? const _VisionBadge() : null,
           textColor: active ? scheme.primary : scheme.onSurface,
-          background: active ? scheme.primaryContainer.withValues(alpha: 0.55) : null,
+          background: active
+              ? scheme.primaryContainer.withValues(alpha: 0.55)
+              : null,
           onTap: () => onPick(item.id),
         );
       },
@@ -944,7 +1183,9 @@ class _ThinkingChip extends StatelessWidget {
           child: Text(
             label,
             style: textTheme.labelMedium?.copyWith(
-              color: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+              color: active
+                  ? scheme.onPrimaryContainer
+                  : scheme.onSurfaceVariant,
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
@@ -1007,10 +1248,7 @@ class _Row extends StatelessWidget {
                   ),
                 ),
               ),
-              if (trailing != null) ...[
-                const SizedBox(width: 6),
-                trailing!,
-              ],
+              if (trailing != null) ...[const SizedBox(width: 6), trailing!],
               if (active && showCheck) ...[
                 const SizedBox(width: 4),
                 Icon(Icons.check, size: 16, color: scheme.primary),
@@ -1038,7 +1276,11 @@ class _VisionBadge extends StatelessWidget {
       ),
       child: Text(
         '看图',
-        style: TextStyle(fontSize: 10, height: 1.4, color: scheme.onSecondaryContainer),
+        style: TextStyle(
+          fontSize: 10,
+          height: 1.4,
+          color: scheme.onSecondaryContainer,
+        ),
       ),
     );
   }
@@ -1059,8 +1301,14 @@ class _PermissionBar extends StatelessWidget {
         child: Row(
           children: [
             Expanded(child: Text('允许 $name ？')),
-            TextButton(onPressed: () => controller.machine.respondPermission(false), child: const Text('拒绝')),
-            FilledButton(onPressed: () => controller.machine.respondPermission(true), child: const Text('允许')),
+            TextButton(
+              onPressed: () => controller.machine.respondPermission(false),
+              child: const Text('拒绝'),
+            ),
+            FilledButton(
+              onPressed: () => controller.machine.respondPermission(true),
+              child: const Text('允许'),
+            ),
           ],
         ),
       ),
@@ -1069,7 +1317,11 @@ class _PermissionBar extends StatelessWidget {
 }
 
 class _MessageTile extends StatelessWidget {
-  const _MessageTile({required this.controller, required this.message, required this.onRestart});
+  const _MessageTile({
+    required this.controller,
+    required this.message,
+    required this.onRestart,
+  });
   final AppController controller;
   final DisplayMessage message;
   final VoidCallback onRestart;
@@ -1091,7 +1343,13 @@ class _MessageTile extends StatelessWidget {
     // 列表间距由外层 `separatorBuilder` 之外的气泡 `margin` 承担也没关系。
     final hasReasoning = showProcess && message.reasoning.isNotEmpty;
     final hasTools = showProcess && message.tools.isNotEmpty;
-    if (message.text.isEmpty && !hasReasoning && !hasTools && message.images.isEmpty) {
+    // 语音占位气泡正文是空的（还在识别），不能因为「没内容」被丢掉。
+    if (message.text.isEmpty &&
+        !hasReasoning &&
+        !hasTools &&
+        message.images.isEmpty &&
+        !message.transcribing &&
+        message.transcribeError == null) {
       return const SizedBox.shrink();
     }
 
@@ -1106,11 +1364,16 @@ class _MessageTile extends StatelessWidget {
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
-        onLongPress: mine && !message.id.startsWith('local-') && message.id.isNotEmpty ? onRestart : null,
+        onLongPress:
+            mine && !message.id.startsWith('local-') && message.id.isNotEmpty
+            ? onRestart
+            : null,
         child: Container(
           margin: const EdgeInsets.only(bottom: AiSpace.s1),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.86,
+          ),
           decoration: BoxDecoration(
             // 自己：浅主色；对方：卡片白。两者和页面底色都拉开一档。
             color: mine ? scheme.primaryContainer : scheme.surfaceContainerLow,
@@ -1157,11 +1420,29 @@ class _MessageTile extends StatelessWidget {
                 ],
               for (final image in message.images)
                 _ChatImage(controller: controller, image: image),
-              if (message.text.isNotEmpty)
+              if (message.transcribing)
+                const TranscribingPlaceholder()
+              else if (message.transcribeError != null)
+                TranscribeFailure(
+                  message: message.transcribeError!,
+                  onRetry: message.transcribeClipId == null
+                      ? null
+                      : () => controller.retryVoiceMessage(
+                          sessionId: controller.machine.currentSessionId ?? '',
+                          message: message,
+                        ),
+                  onDiscard: () => controller.discardVoiceMessage(
+                    sessionId: controller.machine.currentSessionId ?? '',
+                    message: message,
+                  ),
+                )
+              else if (message.text.isNotEmpty)
                 mine
                     ? Text(
                         message.text,
-                        style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          height: 1.55,
+                        ),
                       )
                     : MarkdownBody(
                         data: message.text,
@@ -1188,7 +1469,8 @@ class _ChatImage extends StatelessWidget {
       if (bytes == null) return const Text('图片');
       return Image.memory(bytes, height: 180, fit: BoxFit.contain);
     }
-    if (image.inline) return Image.network(image.url, height: 180, fit: BoxFit.contain);
+    if (image.inline)
+      return Image.network(image.url, height: 180, fit: BoxFit.contain);
     final path = image.path;
     if (path == null || path.isEmpty) return const Text('图片');
     return FutureBuilder<Uint8List>(
@@ -1197,7 +1479,8 @@ class _ChatImage extends StatelessWidget {
         token: controller.token,
       ),
       builder: (context, snapshot) {
-        if (snapshot.hasData) return Image.memory(snapshot.data!, height: 180, fit: BoxFit.contain);
+        if (snapshot.hasData)
+          return Image.memory(snapshot.data!, height: 180, fit: BoxFit.contain);
         if (snapshot.hasError) return const Text('图片加载失败');
         return const SizedBox(
           height: 48,
@@ -1259,7 +1542,6 @@ class _Banner extends StatelessWidget {
   }
 }
 
-
 /// 推理 / 工具名这种「这不是正文」的小标题。
 ///
 /// 以前用 `labelMedium` 直接压在正文上，和回答正文同一个视觉层级，
@@ -1289,7 +1571,10 @@ class _ProcessLabel extends StatelessWidget {
 /// 这里只调几处最影响阅读的：行高、段间距、代码块底与内边距。
 MarkdownStyleSheet _markdownStyle(ThemeData theme) {
   final scheme = theme.colorScheme;
-  final body = theme.textTheme.bodyMedium?.copyWith(height: 1.65, color: scheme.onSurface);
+  final body = theme.textTheme.bodyMedium?.copyWith(
+    height: 1.65,
+    color: scheme.onSurface,
+  );
   return MarkdownStyleSheet.fromTheme(theme).copyWith(
     p: body,
     pPadding: const EdgeInsets.only(bottom: 6),

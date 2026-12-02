@@ -22,6 +22,7 @@ class DisplayMessage {
     this.text = '',
     this.reasoning = '',
     this.runId,
+    this.transcribing = false,
     List<ToolBlock>? tools,
     List<ChatImage>? images,
   })  : tools = tools ?? [],
@@ -32,6 +33,20 @@ class DisplayMessage {
   String text;
   String reasoning;
   final String? runId;
+
+  /// 语音占位气泡：正在等 `/api/asr/transcribe` 返回。
+  ///
+  /// 放在消息上而不是页面状态里，是因为它必须**占据真实的消息位置**
+  /// （用户先看到自己那条气泡，识别完原地换成文字），
+  /// 页面级的 loading 只能浮在别处，识别完成后消息会「跳」出来。
+  bool transcribing;
+
+  /// 识别失败。非空时气泡显示错误和重试按钮，`text` 为空。
+  String? transcribeError;
+
+  /// 服务端暂存的音频 id，用于失败重试。
+  String? transcribeClipId;
+
   final List<ToolBlock> tools;
   final List<ChatImage> images;
 }

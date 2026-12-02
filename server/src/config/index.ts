@@ -16,6 +16,7 @@ import { resolveStrategy } from "./init-strategies.js";
 import {
   ConfigSchema,
   DEFAULT_CONFIG,
+  DEFAULT_ASR_CONFIG,
   DEFAULT_FS_CONFIG,
   DEFAULT_FS_POLICY,
   DEFAULT_SERVER_CONFIG,
@@ -221,6 +222,14 @@ function mergeWithDefaults(userConfig: Partial<Config>): Config {
       // 旧配置兼容：只映射字段，不做路径兼容（旧前缀一律 404）。
       policy: resolveFsPolicy(userConfig.fs),
       confirm: userConfig.fs?.confirm ?? DEFAULT_FS_CONFIG.confirm,
+    },
+    asr: {
+      enabled: userConfig.asr?.enabled ?? DEFAULT_ASR_CONFIG.enabled,
+      baseUrl: userConfig.asr?.baseUrl ?? DEFAULT_ASR_CONFIG.baseUrl,
+      timeoutMs: userConfig.asr?.timeoutMs ?? DEFAULT_ASR_CONFIG.timeoutMs,
+      minAudioMs: userConfig.asr?.minAudioMs ?? DEFAULT_ASR_CONFIG.minAudioMs,
+      minTextLength: userConfig.asr?.minTextLength ?? DEFAULT_ASR_CONFIG.minTextLength,
+      retryTtlMs: userConfig.asr?.retryTtlMs ?? DEFAULT_ASR_CONFIG.retryTtlMs,
     },
     tools: {
       tavily: {

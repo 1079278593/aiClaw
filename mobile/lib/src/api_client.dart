@@ -15,6 +15,13 @@ class ApiClient {
     return _decodeObject(response.body);
   }
 
+  /// 与 [getJson] 相同，但 **4xx/5xx 不抛异常**。
+  /// 用于「探活」这类要把失败当正常分支处理的地方（如 ASR 状态）。
+  Future<ApiResult> getJsonAllowError(Uri uri, {String token = ''}) async {
+    final response = await _sendAllowError('GET', uri, token: token);
+    return ApiResult(response.statusCode, _decodeObject(response.body));
+  }
+
   /// 下载二进制内容。
   ///
   /// 报错文案**不能写死成「图片加载失败」**：这个方法同时用于图片和语音，
@@ -62,8 +69,7 @@ class ApiClient {
     return _decodeObject(response.body);
   }
 
-  /// 与 `sendJson` 相同，但 **4xx/5xx 不抛异常**，把状态码和响应体一起返回。
-  ///
+  /// 与 `sendJson` 相同，但 **4xx/5xx 不抛异常**，把状态码和响应体一起返回。  ///
   /// 用于「部分成功」语义的接口：服务端在 400 里同时给出已保存的列表、
   /// 逐条失败原因和最新统计。用 `sendJson` 会把这些信息连同异常一起丢掉，
   /// 界面就只能说一句「保存失败」，用户不知道是哪一块、为什么。
@@ -79,6 +85,30 @@ class ApiClient {
   }
 
   Future<Map<String, Object?>> postMultipart(
+    Uri uri, {
+    required String token,
+    required Map<String, String> fields,
+    required List<({String filename, Uint8List bytes, String mime})> files,
+    String fileField = 'images',
+  }) async {
+    final result = await postMultipartAllowError(
+      uri,
+      token: token,
+      fields: fields,
+      files: files,
+      fileField: fileField,
+    );
+    if (result.statusCode >= 400) {
+      throw ApiException(result.statusCode, '${result.body['error'] ?? '请求失败'}');
+    }
+    return result.body;
+  }
+
+  /// 与 [postMultipart] 相同，但 **4xx/5xx 不抛异常**。
+  ///
+  /// 语音识别需要这个：失败时服务端会在同一响应里给出 `clipId` 用来重试，
+  /// 抛异常就把它丢了，用户只能重说一遍。
+  Future<ApiResult> postMultipartAllowError(
     Uri uri, {
     required String token,
     required Map<String, String> fields,
@@ -111,8 +141,7 @@ class ApiClient {
       final response = await request.close();
       final text = await utf8.decodeStream(response);
       if (response.statusCode == 401) throw ApiException(401, _errorMessage(text) ?? '凭证无效');
-      if (response.statusCode >= 400) throw ApiException(response.statusCode, _errorMessage(text) ?? '请求失败');
-      return _decodeObject(text);
+      return ApiResult(response.statusCode, _decodeObject(text));
     } on ApiException {
       rethrow;
     } on SocketException {

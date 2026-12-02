@@ -283,6 +283,9 @@ reflections/<folder>/
 
 | 接口 | 说明 |
 |---|---|
+| `GET /api/asr/status` | `{ enabled, ready, minAudioMs }`。客户端据此决定语音入口是否可点。**不含 `baseUrl`**：识别服务地址只在服务端 |
+| `POST /api/asr/transcribe` | multipart，字段名 `file`。`200 { text, skipped }`；`skipped` 为 `silent` / `too_short` 时属正常跳过，静默丢弃即可。失败 `502 { error, code, clipId }`，音频已暂存 |
+| `POST /api/asr/transcribe/:clipId` | 重试暂存的音频。`200 { text, skipped }`；`410 { code: "clip_gone" }` 表示超过 10 分钟已清理，只能重录 |
 | `GET /api/reflections?view=tree` | 目录树。文件节点带 `title` / `excerpt`（正文首段压成一行，已剔除语音块和图片标记）/ `updatedAt`；目录节点带 `noteCount`（含子文件夹的笔记总数）。心得首页用这个，不用扁平时间序。不含 `*.assets` |
 | `GET /api/reflections?q=` | 扫树扁平列表，按 `occurredAt` 降序。心得首页不再调用 |
 | `POST /api/reflections` | `{ title, body?, occurredAt?, context?, folder? }`，默认 `folder=inbox` |
@@ -304,7 +307,9 @@ reflections/<folder>/
 
 标题变更且净化后的文件名与当前主名不同时，`PUT /api/reflections/content` 会重命名 `.md`、成对重命名 `.assets`，并改写正文里的 `./旧名.assets/` 前缀。
 
-语音：App 手动开始/结束（备忘录式，不因时长或静音自动停录）。Web 浏览器录音保留约 5 分钟安全上限自动结束，避免标签页长时间占麦。静音自动停更适合「听写会话」，不适合「原声附件」（停顿思考会被误切）。「改转写草稿」只改标记内文字；系统 Speech 不能对已存原声自动重转，云端精转属后续。
+语音：App 手动开始/结束（备忘录式，不因时长或静音自动停录）。Web 浏览器录音保留约 5 分钟安全上限自动结束，避免标签页长时间占麦。静音自动停更适合「听写会话」，不适合「原声附件」（停顿思考会被误切）。
+
+转写改由服务端 FunASR 完成（`POST /api/asr/transcribe`），原声必留、转写是可改草稿。**识别失败不挡上传**：录音本身有保存价值，字可以之后再补；失败时音频照常落盘，只是没有 `transcript`。「改转写草稿」只改标记内文字。对已存原声重转目前不支持（原声已落盘，但服务端没有「按 id 重跑」的接口）。
 
 拿去问：打开该篇后发 `chatMessage` 带 `previewPath`（路径如 `reflections/inbox/xxx.md`），不设 `threadPath`。
 

@@ -12,6 +12,7 @@ import {
 } from "./auth.js";
 import type { ServerMessage } from "./protocol.js";
 import { handleContentRoutes } from "./routes/content.js";
+import { handleAsrRoutes } from "./routes/asr.js";
 import { handleContextRoutes } from "./routes/context.js";
 import { handleAppUpdateRoutes } from "./routes/app-update.js";
 import { handleGitSyncRoutes } from "./routes/git-sync.js";
@@ -35,7 +36,7 @@ export function createHttpHandler(options: {
 }): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const { host, port, config, logger, broadcast } = options;
   const gitSyncEnabled = isLoopbackHost(host);
-  const routes = [handleSystemRoutes, handleGitSyncRoutes, handleSessionRoutes, handlePeopleRoutes, handlePendingRoutes, handleDistillRoutes, handleContextRoutes, handleAppUpdateRoutes, handleReflectionsRoutes, handleExpertsRoutes, handleContentRoutes];
+  const routes = [handleSystemRoutes, handleAsrRoutes, handleGitSyncRoutes, handleSessionRoutes, handlePeopleRoutes, handlePendingRoutes, handleDistillRoutes, handleContextRoutes, handleAppUpdateRoutes, handleReflectionsRoutes, handleExpertsRoutes, handleContentRoutes];
 
   return async (req, res) => {
     try {
