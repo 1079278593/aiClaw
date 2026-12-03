@@ -88,7 +88,7 @@ class ImageCropPage extends StatefulWidget {
   final Uint8List bytes;
   final String mime;
 
-  /// 头像：选区锁成正方形，遮罩画成圆，存下来仍是这块方形区域。
+  /// 头像：方框固定，图片在框里缩放和拖动。档案上再裁成圆。
   final bool circular;
 
   @override
@@ -110,6 +110,15 @@ class _ImageCropPageState extends State<ImageCropPage> {
 
   static const _minSide = 48.0;
   static const _handleTouch = 44.0;
+
+  /// 头像：相对「刚好盖住方框」的倍数，1 是最小，不能缩出空白。
+  var _zoom = 1.0;
+  var _zoomAtStart = 1.0;
+  Offset _pan = Offset.zero;
+  Offset _panAtStart = Offset.zero;
+  Offset _panAccum = Offset.zero;
+  double _frameSide = 0;
+  static const _maxZoom = 4.0;
 
   @override
   void initState() {
@@ -244,14 +253,51 @@ class _ImageCropPageState extends State<ImageCropPage> {
     );
   }
 
+  Offset _clampPan(img.Image decoded, double side, Offset pan, double zoom) {
+    final cover = math.max(side / decoded.width, side / decoded.height);
+    final shownW = decoded.width * cover * zoom;
+    final shownH = decoded.height * cover * zoom;
+    final maxX = math.max(0.0, (shownW - side) / 2);
+    final maxY = math.max(0.0, (shownH - side) / 2);
+    return Offset(pan.dx.clamp(-maxX, maxX), pan.dy.clamp(-maxY, maxY));
+  }
+
+  (int, int, int, int) _avatarCrop(img.Image decoded) {
+    final side = _frameSide;
+    final cover = math.max(side / decoded.width, side / decoded.height);
+    final shownW = decoded.width * cover * _zoom;
+    final shownH = decoded.height * cover * _zoom;
+    final left = (side - shownW) / 2 + _pan.dx;
+    final top = (side - shownH) / 2 + _pan.dy;
+    final srcLeft = ((-left) / shownW * decoded.width).round().clamp(0, decoded.width - 1);
+    final srcTop = ((-top) / shownH * decoded.height).round().clamp(0, decoded.height - 1);
+    final srcSide = (side / shownW * decoded.width).round().clamp(1, decoded.width - srcLeft);
+    final srcSideY = (side / shownH * decoded.height).round().clamp(1, decoded.height - srcTop);
+    return (srcLeft, srcTop, srcSide, math.min(srcSide, srcSideY));
+  }
+
   Future<void> _confirm() async {    final decoded = _decoded;
-    if (decoded == null || _busy || _displaySize.isEmpty) return;
+    if (decoded == null || _busy) return;
+    if (!widget.circular && _displaySize.isEmpty) return;
+    if (widget.circular && _frameSide <= 0) return;
     setState(() => _busy = true);
-    final scale = decoded.width / _displaySize.width;
-    final left = (_rect.left * scale).round().clamp(0, decoded.width - 1);
-    final top = (_rect.top * scale).round().clamp(0, decoded.height - 1);
-    final width = (_rect.width * scale).round().clamp(1, decoded.width - left);
-    final height = (_rect.height * scale).round().clamp(1, decoded.height - top);
+    late final int left;
+    late final int top;
+    late final int width;
+    late final int height;
+    if (widget.circular) {
+      final crop = _avatarCrop(decoded);
+      left = crop.$1;
+      top = crop.$2;
+      width = crop.$3;
+      height = crop.$4;
+    } else {
+      final scale = decoded.width / _displaySize.width;
+      left = (_rect.left * scale).round().clamp(0, decoded.width - 1);
+      top = (_rect.top * scale).round().clamp(0, decoded.height - 1);
+      width = (_rect.width * scale).round().clamp(1, decoded.width - left);
+      height = (_rect.height * scale).round().clamp(1, decoded.height - top);
+    }
     try {
       final encoded = await compute(
         _cropAndEncode,
@@ -315,6 +361,64 @@ class _ImageCropPageState extends State<ImageCropPage> {
                   )
                 : decoded == null
                     ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                    : widget.circular
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final side = math.min(constraints.maxWidth, constraints.maxHeight) * 0.86;
+                          _frameSide = side;
+                          final cover = math.max(side / decoded.width, side / decoded.height);
+                          final shownW = decoded.width * cover * _zoom;
+                          final shownH = decoded.height * cover * _zoom;
+                          final left = (side - shownW) / 2 + _pan.dx;
+                          final top = (side - shownH) / 2 + _pan.dy;
+                          return Center(
+                            child: ClipRect(
+                              child: SizedBox(
+                                width: side,
+                                height: side,
+                                child: GestureDetector(
+                                  onScaleStart: (_) {
+                                    _zoomAtStart = _zoom;
+                                    _panAtStart = _pan;
+                                    _panAccum = Offset.zero;
+                                  },
+                                  onScaleUpdate: (details) {
+                                    setState(() {
+                                      _zoom = (_zoomAtStart * details.scale).clamp(1.0, _maxZoom);
+                                      _panAccum += details.focalPointDelta;
+                                      _pan = _clampPan(decoded, side, _panAtStart + _panAccum, _zoom);
+                                    });
+                                  },
+                                  child: Stack(
+                                    children: [
+                                      Positioned(
+                                        left: left,
+                                        top: top,
+                                        width: shownW,
+                                        height: shownH,
+                                        child: Image.memory(
+                                          widget.bytes,
+                                          fit: BoxFit.fill,
+                                          gaplessPlayback: true,
+                                        ),
+                                      ),
+                                      Positioned.fill(
+                                        child: IgnorePointer(
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              border: Border.all(color: Colors.white, width: 2),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      )
                     : LayoutBuilder(
                         builder: (context, constraints) {
                           final available = Size(
@@ -346,7 +450,7 @@ class _ImageCropPageState extends State<ImageCropPage> {
                                   Positioned.fill(
                                     child: IgnorePointer(
                                       child: CustomPaint(
-                                        painter: _CropPainter(_rect, size, circular: widget.circular),
+                                        painter: _CropPainter(_rect, size),
                                       ),
                                     ),
                                   ),
@@ -374,7 +478,9 @@ class _ImageCropPageState extends State<ImageCropPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '拖动选区移动，四角缩放。原图会压缩后再上传。',
+                      widget.circular
+                          ? '方框固定。双指缩放、单指拖动图片，放大后才能挪位置。'
+                          : '拖动选区移动，四角缩放。原图会压缩后再上传。',
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -437,30 +543,25 @@ enum _Corner {
 }
 
 class _CropPainter extends CustomPainter {
-  _CropPainter(this.rect, this.overlaySize, {this.circular = false});
+  _CropPainter(this.rect, this.overlaySize);
 
   final Rect rect;
   final Size overlaySize;
-  final bool circular;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final hole = Path()..addRect(Offset.zero & overlaySize);
-    if (circular) {
-      hole.addOval(rect);
-    } else {
-      hole.addRect(rect);
-    }
-    hole.fillType = PathFillType.evenOdd;
+    final hole = Path()
+      ..addRect(Offset.zero & overlaySize)
+      ..addRect(rect)
+      ..fillType = PathFillType.evenOdd;
     canvas.drawPath(hole, Paint()..color = Colors.black54);
-    canvas.drawPath(
-      circular ? (Path()..addOval(rect)) : (Path()..addRect(rect)),
+    canvas.drawRect(
+      rect,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
         ..color = Colors.white,
     );
-    if (circular) return;
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
@@ -475,7 +576,5 @@ class _CropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CropPainter oldDelegate) =>
-      oldDelegate.rect != rect ||
-      oldDelegate.overlaySize != overlaySize ||
-      oldDelegate.circular != circular;
+      oldDelegate.rect != rect || oldDelegate.overlaySize != overlaySize;
 }

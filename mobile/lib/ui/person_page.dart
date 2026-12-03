@@ -1071,9 +1071,9 @@ class _PersonPageState extends State<PersonPage>
     if (bytes == null || !mounted) return;
     try {
       final result = await widget.controller.api.postMultipartAllowError(
-        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos'),
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos/${photo.id}'),
         token: widget.controller.token,
-        fields: photo.note.isEmpty ? const {} : {'note': photo.note},
+        fields: const {},
         files: [(filename: 'photo.jpg', bytes: bytes, mime: 'image/jpeg')],
         fileField: 'file',
       );
@@ -1085,11 +1085,6 @@ class _PersonPageState extends State<PersonPage>
         }
         return;
       }
-      await widget.controller.api.sendJson(
-        'DELETE',
-        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos/${photo.id}'),
-        token: widget.controller.token,
-      );
       await _load();
     } on ApiException catch (error) {
       if (mounted) showApiError(context, error);
@@ -1992,7 +1987,7 @@ class _PersonPageState extends State<PersonPage>
         ),
         const SizedBox(height: AiSpace.s2),
         _albumRow(preview: true),
-        if (_photos.length > 3)
+        if (_photos.length >= 3)
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(onPressed: _openAlbum, child: Text('更多 ${_photos.length}')),
@@ -2120,28 +2115,34 @@ class _PersonPageState extends State<PersonPage>
   Widget _albumRow({required bool preview}) {
     final scheme = Theme.of(context).colorScheme;
     final photos = preview ? _photos.take(3).toList() : _photos;
-    final slots = preview ? 3 : photos.length + 1;
+    final showAdd = !preview || photos.length < 3;
+    final filled = photos.length + (showAdd ? 1 : 0);
+    // 空位也占一格宽度，这样一张图加一个占位时，格子仍是三分之一，不会被拉满整行。
+    final columns = preview ? 3 : filled;
     return Row(
       children: [
-        for (var i = 0; i < slots; i++) ...[
-          if (i > 0) const SizedBox(width: AiSpace.s1),
+        for (var i = 0; i < columns; i++)
           Expanded(
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: i < photos.length
-                  ? _albumTile(photos[i])
-                  : Material(
-                      color: scheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(AiRadius.card),
-                      child: InkWell(
-                        onTap: _addAlbumPhoto,
-                        borderRadius: BorderRadius.circular(AiRadius.card),
-                        child: Icon(Icons.add_photo_alternate_outlined, color: scheme.onSurfaceVariant),
-                      ),
+            child: Padding(
+              padding: EdgeInsets.only(right: i == columns - 1 ? 0 : AiSpace.s1),
+              child: i >= filled
+                  ? const SizedBox.shrink()
+                  : AspectRatio(
+                      aspectRatio: 1,
+                      child: i < photos.length
+                          ? _albumTile(photos[i])
+                          : Material(
+                              color: scheme.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(AiRadius.card),
+                              child: InkWell(
+                                onTap: _addAlbumPhoto,
+                                borderRadius: BorderRadius.circular(AiRadius.card),
+                                child: Icon(Icons.add_photo_alternate_outlined, color: scheme.onSurfaceVariant),
+                              ),
+                            ),
                     ),
             ),
           ),
-        ],
       ],
     );
   }
@@ -2155,6 +2156,7 @@ class _PersonPageState extends State<PersonPage>
         borderRadius: BorderRadius.circular(AiRadius.card),
         child: Image.network(
           uri.toString(),
+          key: ValueKey(photo.path),
           headers: widget.controller.token.isEmpty
               ? null
               : {'Authorization': 'Bearer ${widget.controller.token}'},

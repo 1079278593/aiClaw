@@ -87,6 +87,7 @@ class PersonAvatar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Image.network(
       uri.toString(),
+      key: ValueKey(path),
       headers: controller.token.isEmpty ? null : {'Authorization': 'Bearer ${controller.token}'},
       fit: BoxFit.cover,
       errorBuilder: (context, error, stackTrace) =>

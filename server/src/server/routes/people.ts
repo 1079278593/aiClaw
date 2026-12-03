@@ -19,6 +19,7 @@ import {
 } from "../../people/store.js";
 import {
   addPersonPhoto,
+  replacePersonPhoto,
   clearPersonAvatar,
   deletePersonPhoto,
   patchPersonPhoto,
@@ -116,6 +117,15 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
       const note = form.fields.get("note");
       const result = await addPersonPhoto(photosMatch[1], file.data, note);
       sendJson(res, { person: personForClient(result.person), photo: result.photo });
+      return true;
+    }
+
+    if (photoMatch && req.method === "POST") {
+      const form = await readMultipart(req);
+      const file = form.files.find((item) => item.field === "file") ?? form.files[0];
+      if (!file?.data.length) throw new PeopleError("缺少图片", 400);
+      const person = await replacePersonPhoto(photoMatch[1], photoMatch[2], file.data);
+      sendJson(res, { person: personForClient(person) });
       return true;
     }
 
