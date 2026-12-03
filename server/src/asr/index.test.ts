@@ -233,6 +233,38 @@ describe("transcribe", () => {
     expect(result).toEqual({ ok: true, text: "", skipped: "silent" });
   });
 
+  // VAD 关闭后，上游对非人声会编出「我。」这类一个字的结果。
+  // 实测在 NAS 上用 1.5s 纯 440Hz 正弦就复现了，且码率判据抓不到。
+  it("单字幻觉结果按静音丢掉", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ text: "我。" }), { status: 200 }));
+    const result = await transcribe(config(), {
+      filename: "a.wav",
+      mime: "audio/wav",
+      data: speechPayload(2_000),
+    });
+    expect(result).toEqual({ ok: true, text: "", skipped: "silent" });
+  });
+
+  it("两个字的正常结果照常返回", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ text: "好的" }), { status: 200 }));
+    const result = await transcribe(config(), {
+      filename: "a.wav",
+      mime: "audio/wav",
+      data: speechPayload(2_000),
+    });
+    expect(result).toEqual({ ok: true, text: "好的" });
+  });
+
+  it("英文一个字母也当幻觉丢掉", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ text: "a" }), { status: 200 }));
+    const result = await transcribe(config(), {
+      filename: "a.wav",
+      mime: "audio/wav",
+      data: speechPayload(2_000),
+    });
+    expect(result).toEqual({ ok: true, text: "", skipped: "silent" });
+  });
+
   it("上游 4xx 取出嵌套的错误消息", async () => {
     fetchMock.mockResolvedValue(
       new Response(

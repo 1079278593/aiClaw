@@ -516,6 +516,8 @@ void main() {
     expect(find.text('保存'), findsNothing);
     expect(find.text('收起键盘'), findsNothing);
 
+    await tester.tap(find.text('编辑全文'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
     // 聚焦但没改，只给「收起键盘」，不给「保存」。否则一点就白写一遍文件。
@@ -533,7 +535,9 @@ void main() {
     final api = _Api();
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
-    // 进入页面已经是档案页。
+    // 进入页面已经是档案页。先从阅读切到整篇编辑。
+    await tester.tap(find.text('编辑全文'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
@@ -559,6 +563,8 @@ void main() {
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
     // 进入页面已经是档案页。
+    await tester.tap(find.text('编辑全文'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();

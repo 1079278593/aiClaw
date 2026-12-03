@@ -487,10 +487,43 @@ POST /api/asr/transcribe/:clipId  重试
 4. ~~聊天页接入~~（已完成：占位气泡 + 三点动效 + 失败重试）
 5. ~~人物页改造~~（已完成：删系统识别、接 FunASR、识别后自动存一条）
 6. ~~心得页改造~~（已完成：去掉实时系统识别，改录完再转，失败不挡音频保存）
-7. ~~验证~~（已完成：`flutter analyze` 无 error、`flutter test` 198 通过、
-   `flutter build ios --no-codesign` 通过；服务端 677 通过）
+7. ~~验证~~（已完成：`flutter analyze` 无 error、`flutter test` 204 通过、
+   `flutter build ios --no-codesign` 通过；服务端 680 通过）
 
 真机效果待用户安装确认。
+
+### 6.1 上线后遇到的两个问题（已修）
+
+**`asr_disabled`**：NAS 上 `tenants/*/config.json` 里根本没有 `asr` 段。
+配置是**每个请求热加载**（`http.ts` 里 `loadConfigWithoutApiKey`），
+所以补上 `asr` 段后无需重启容器；但段缺失时 `enabled` 退回默认 `false`，
+接口直接 409。
+
+排查顺序（本次就是这样定位的）：
+
+```bash
+curl -s http://192.168.0.104:9991/health          # 上游活没活
+docker exec aiclaw-aiclaw-1 node -e \             # 容器到上游通不通
+  'http.get("http://192.168.0.104:9991/health",r=>console.log(r.statusCode))'
+# 然后看租户配置里到底有没有 asr 段
+```
+
+当时三项里前两项都正常，问题只在配置缺失。
+**客户端也不该把 `asr_disabled` 原样显示给用户**——现已翻成
+「服务端未开启语音识别（config.json 的 asr.enabled 为 false）」。
+
+**一直停在「正在识别」**：根因是 `ApiClient` 没有任何超时，
+而且 `_runVoiceMessage` 只 `catch (ApiException)`。请求挂住或抛别的异常时，
+占位气泡就永远转着三个点。现在：
+
+- `ApiClient` 所有请求都有超时（普通 30s、上传 90s），超时抛 `ApiException`
+- 三个页面的识别路径都补了兜底 `catch`，任何异常都会落成一条失败提示
+- 占位气泡建不起来（如 WS 断开）时会弹一句「未连接服务器，语音未发送」
+
+**单字幻觉**：VAD 关闭后上游对非人声会编出「我。」。实测 1.5s 纯 440Hz
+正弦就能复现，而且码率判据抓不到（它确实是有效音频）。现在
+`isLikelyHallucination` 把「长度 1 且去掉标点只剩一个字」的结果按静音丢弃；
+真实录音验证过不受影响（「呃，这是个测试的说话…」正常返回）。
 
 ---
 

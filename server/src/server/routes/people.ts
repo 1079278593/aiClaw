@@ -2,7 +2,28 @@ import type { ProviderName } from "../../config/index.js";
 import { getProviderCredential } from "../../config/index.js";
 import { createProvider } from "../../llm/index.js";
 import { normalizeImageBuffer } from "../../media/image.js";
-import { PeopleError, appendEntry, createPerson, deleteEntry, deletePerson, getPersonRecord, lastEntryPreview, listPeople, pageEntries, patchEntry, readEntries, updatePersonNames } from "../../people/store.js";
+import {
+  PeopleError,
+  appendEntry,
+  createPerson,
+  deleteEntry,
+  deletePerson,
+  getPersonRecord,
+  lastEntryPreview,
+  listPeople,
+  pageEntries,
+  patchEntry,
+  personForClient,
+  readEntries,
+  updatePersonMeta,
+} from "../../people/store.js";
+import {
+  addPersonPhoto,
+  clearPersonAvatar,
+  deletePersonPhoto,
+  patchPersonPhoto,
+  setPersonAvatar,
+} from "../../people/media.js";
 import { isAutoOrganizeRunning } from "../../people/auto-organize.js";
 import { createSession, listPersonSessions } from "../../session/index.js";
 import { parseRecognition, RECOGNIZE_PROMPT } from "../../people/recognize.js";
@@ -17,6 +38,9 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
   const entriesMatch = /^\/api\/people\/([A-Za-z0-9]+)\/entries$/.exec(url.pathname);
   const recognizeMatch = /^\/api\/people\/([A-Za-z0-9]+)\/recognize$/.exec(url.pathname);
   const sessionsMatch = /^\/api\/people\/([A-Za-z0-9]+)\/sessions$/.exec(url.pathname);
+  const avatarMatch = /^\/api\/people\/([A-Za-z0-9]+)\/avatar$/.exec(url.pathname);
+  const photoMatch = /^\/api\/people\/([A-Za-z0-9]+)\/photos\/([A-Za-z0-9]+)$/.exec(url.pathname);
+  const photosMatch = /^\/api\/people\/([A-Za-z0-9]+)\/photos$/.exec(url.pathname);
   const personMatch = /^\/api\/people\/([A-Za-z0-9]+)$/.exec(url.pathname);
 
   try {
@@ -24,7 +48,7 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
       const sort = url.searchParams.get("sort") === "name" ? "name" : "recent";
       const people = await listPeople();
       const listed = await Promise.all(people.map(async (person) => ({
-        ...person,
+        ...personForClient(person),
         preview: lastEntryPreview(await readEntries(person.id)),
       })));
       listed.sort((a, b) => sort === "name"
@@ -44,13 +68,67 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
       const record = await getPersonRecord(personMatch[1]);
       // `organizing` 让界面知道后台整理还在跑：此刻简报和当前判断都还是旧的，
       // 只显示「整理于 xx:xx」会让人以为没生效。
-      sendJson(res, { ...record, organizing: isAutoOrganizeRunning(personMatch[1]) });
+      sendJson(res, {
+        ...record,
+        person: personForClient(record.person),
+        organizing: isAutoOrganizeRunning(personMatch[1]),
+      });
       return true;
     }
 
     if (personMatch && req.method === "PATCH") {
-      const body = await readJsonBody<{ name?: string; nicknames?: string[]; shortNames?: string[] }>(req);
-      sendJson(res, { person: await updatePersonNames(personMatch[1], body) });
+      const body = await readJsonBody<{
+        name?: string;
+        nicknames?: string[];
+        shortNames?: string[];
+        relation?: string;
+        location?: string;
+        role?: string;
+        facts?: Array<{ key?: string; value?: string }>;
+      }>(req);
+      const person = await updatePersonMeta(personMatch[1], {
+        ...body,
+        facts: body.facts?.map((item) => ({ key: `${item.key ?? ""}`, value: `${item.value ?? ""}` })),
+      });
+      sendJson(res, { person: personForClient(person) });
+      return true;
+    }
+
+    if (avatarMatch && req.method === "POST") {
+      const form = await readMultipart(req);
+      const file = form.files.find((item) => item.field === "file") ?? form.files[0];
+      if (!file?.data.length) throw new PeopleError("缺少图片", 400);
+      const person = await setPersonAvatar(avatarMatch[1], file.data);
+      sendJson(res, { person: personForClient(person) });
+      return true;
+    }
+
+    if (avatarMatch && req.method === "DELETE") {
+      const person = await clearPersonAvatar(avatarMatch[1]);
+      sendJson(res, { person: personForClient(person) });
+      return true;
+    }
+
+    if (photosMatch && req.method === "POST") {
+      const form = await readMultipart(req);
+      const file = form.files.find((item) => item.field === "file") ?? form.files[0];
+      if (!file?.data.length) throw new PeopleError("缺少图片", 400);
+      const note = form.fields.get("note");
+      const result = await addPersonPhoto(photosMatch[1], file.data, note);
+      sendJson(res, { person: personForClient(result.person), photo: result.photo });
+      return true;
+    }
+
+    if (photoMatch && req.method === "PATCH") {
+      const body = await readJsonBody<{ note?: string }>(req);
+      const person = await patchPersonPhoto(photoMatch[1], photoMatch[2], body);
+      sendJson(res, { person: personForClient(person) });
+      return true;
+    }
+
+    if (photoMatch && req.method === "DELETE") {
+      const person = await deletePersonPhoto(photoMatch[1], photoMatch[2]);
+      sendJson(res, { person: personForClient(person) });
       return true;
     }
 

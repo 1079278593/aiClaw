@@ -1,6 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
+/// 普通 API 请求的超时。超过就当成网络故障，不要让界面无限等待。
+///
+/// 之前这里没有任何超时：请求一旦挂住（服务端慢、连接被中间设备吞掉），
+/// 语音气泡就永远停在「正在识别」，用户只能杀进程。
+const Duration kApiTimeout = Duration(seconds: 30);
+
+/// 上传音频的超时。服务端自己给上游留了 60s（`asr.timeoutMs`），
+/// 客户端要比它更宽，否则会在服务端还在识别时先判超时。
+const Duration kUploadTimeout = Duration(seconds: 90);
 
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
@@ -10,6 +21,14 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
+  ApiClient({this.timeout = kApiTimeout, this.uploadTimeout = kUploadTimeout});
+
+  /// 普通请求超时。测试里注入很短的值来验证「挂住不会永远等」。
+  final Duration timeout;
+
+  /// 上传类请求（含语音）超时。
+  final Duration uploadTimeout;
+
   Future<Map<String, Object?>> getJson(Uri uri, {String token = ''}) async {
     final response = await _send('GET', uri, token: token);
     return _decodeObject(response.body);
@@ -30,15 +49,15 @@ class ApiClient {
   Future<Uint8List> getBytes(Uri uri, {String token = '', String errorMessage = '加载失败'}) async {
     final client = HttpClient();
     try {
-      final request = await client.getUrl(uri);
+      final request = await client.getUrl(uri).timeout(timeout);
       if (token.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
-      final response = await request.close();
+      final response = await request.close().timeout(timeout);
       final bytes = await response.fold<BytesBuilder>(
         BytesBuilder(),
         (builder, chunk) => builder..add(chunk),
-      );
+      ).timeout(uploadTimeout);
       final payload = bytes.takeBytes();
       if (response.statusCode >= 400) {
         // 服务端会说明具体原因（如「文件不存在或已被删除」），比通用文案有用得多。
@@ -133,19 +152,21 @@ class ApiClient {
     add('--$boundary--\r\n');
     final client = HttpClient();
     try {
-      final request = await client.postUrl(uri);
+      final request = await client.postUrl(uri).timeout(timeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
       if (token.isNotEmpty) request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       request.add(builder.takeBytes());
-      final response = await request.close();
-      final text = await utf8.decodeStream(response);
+      final response = await request.close().timeout(uploadTimeout);
+      final text = await utf8.decodeStream(response).timeout(uploadTimeout);
       if (response.statusCode == 401) throw ApiException(401, _errorMessage(text) ?? '凭证无效');
       return ApiResult(response.statusCode, _decodeObject(text));
     } on ApiException {
       rethrow;
     } on SocketException {
       throw ApiException(0, '无法连接服务器');
+    } on TimeoutException {
+      throw ApiException(0, '识别超时，请重试或重说一遍');
     } finally {
       client.close();
     }
@@ -159,7 +180,7 @@ class ApiClient {
   }) async {
     final client = HttpClient();
     try {
-      final request = await client.openUrl(method, uri);
+      final request = await client.openUrl(method, uri).timeout(timeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (token.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -168,8 +189,8 @@ class ApiClient {
         request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
         request.add(utf8.encode(jsonEncode(body)));
       }
-      final response = await request.close();
-      final text = await utf8.decodeStream(response);
+      final response = await request.close().timeout(timeout);
+      final text = await utf8.decodeStream(response).timeout(timeout);
       if (response.statusCode == 401) {
         throw ApiException(401, _errorMessage(text) ?? '凭证无效');
       }
@@ -181,6 +202,8 @@ class ApiClient {
       rethrow;
     } on SocketException {
       throw ApiException(0, '无法连接服务器');
+    } on TimeoutException {
+      throw ApiException(0, '请求超时，请稍后再试');
     } finally {
       client.close();
     }
@@ -195,7 +218,7 @@ class ApiClient {
   }) async {
     final client = HttpClient();
     try {
-      final request = await client.openUrl(method, uri);
+      final request = await client.openUrl(method, uri).timeout(timeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (token.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
@@ -204,8 +227,8 @@ class ApiClient {
         request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
         request.add(utf8.encode(jsonEncode(body)));
       }
-      final response = await request.close();
-      final text = await utf8.decodeStream(response);
+      final response = await request.close().timeout(timeout);
+      final text = await utf8.decodeStream(response).timeout(timeout);
       if (response.statusCode == 401) {
         throw ApiException(401, _errorMessage(text) ?? '凭证无效');
       }
@@ -214,6 +237,8 @@ class ApiClient {
       rethrow;
     } on SocketException {
       throw ApiException(0, '无法连接服务器');
+    } on TimeoutException {
+      throw ApiException(0, '请求超时，请稍后再试');
     } finally {
       client.close();
     }

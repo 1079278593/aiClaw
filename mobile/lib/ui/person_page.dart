@@ -13,6 +13,7 @@ import 'voice_input.dart';
 import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 import 'chat_page.dart';
+import 'person_avatar.dart';
 import 'person_drawer.dart';
 
 /// 人物页的四块。
@@ -74,7 +75,61 @@ TextEditingValue speechFieldValue(String base, String recognized) {
   );
 }
 
-/// 识别把字接到末尾之后，输入框不会自己滚。下一帧再拉到最后一行。
+/// 档案里「基本信息」那几行是固定字段，界面按键值展示，不把整段 markdown 铺开。
+const profileBasicKeys = ['称呼', '昵称', '简称', '关系', '如何认识', '身份或工作', '所在'];
+
+class ProfileSection {
+  const ProfileSection(this.title, this.body);
+  final String title;
+  final String body;
+}
+
+class ParsedProfile {
+  const ParsedProfile({required this.basics, required this.sections});
+
+  /// 「基本信息」里非空的键值。空字段不进这里，阅读时不占一行。
+  final Map<String, String> basics;
+
+  /// 基本信息之外的栏目，按原文顺序。
+  final List<ProfileSection> sections;
+}
+
+/// 把 `profile.md` 拆成可展示的结构。
+///
+/// 只认 `## 标题` 和「基本信息」里的 `- 键：值`。其它栏目整段保留，
+/// 保存时仍写回完整 markdown，不在这里重组文件。
+ParsedProfile parsePersonProfile(String markdown) {
+  final body = markdown.replaceFirst(
+    RegExp(r'^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?'),
+    '',
+  );
+  final basics = <String, String>{};
+  final sections = <ProfileSection>[];
+  final chunks = body.split(RegExp(r'(?=^## )', multiLine: true));
+  for (final chunk in chunks) {
+    final match = RegExp(r'^##\s+(.+)\s*$', multiLine: true).firstMatch(chunk);
+    if (match == null) continue;
+    final title = match.group(1)!.trim();
+    final rest = chunk.substring(match.end).trim();
+    if (title == '基本信息') {
+      for (final line in rest.split('\n')) {
+        final item = RegExp(r'^-\s*([^：:]+)[：:]\s*(.*)$').firstMatch(line.trim());
+        if (item == null) continue;
+        final value = item.group(2)!.trim();
+        if (value.isEmpty) continue;
+        basics[item.group(1)!.trim()] = value;
+      }
+      continue;
+    }
+    sections.add(ProfileSection(title, rest));
+  }
+  return ParsedProfile(basics: basics, sections: sections);
+}
+
+bool profileSectionEmpty(String body) {
+  final text = body.trim();
+  return text.isEmpty || text == '无';
+}
 void revealSpeechTail(ScrollController scroll) {
   if (!scroll.hasClients) return;
   final position = scroll.position;
@@ -112,6 +167,14 @@ class _PersonPageState extends State<PersonPage>
   var _voiceBase = '';
   var _pane = PersonPane.profile;
   var _name = '';
+  var _nicknames = <String>[];
+  var _shortNames = <String>[];
+  String? _relation;
+  String? _location;
+  String? _role;
+  var _facts = <PersonFactRow>[];
+  String? _avatarPath;
+  var _photos = <PersonPhotoRef>[];
   var _profile = '';
   var _digest = '';
   /// `current.md` 的正文。它每轮都注入进模型，也该让人看得见。
@@ -123,6 +186,8 @@ class _PersonPageState extends State<PersonPage>
   /// 档案正文相对已保存内容有没有改动。用来决定「保存」「取消」要不要出现，
   /// 也用来在切页 / 关抽屉前提示。只比文本，不做撤销栈。
   var _profileDirty = false;
+  /// 档案是否正在整篇编辑。默认是按栏目阅读，点「编辑」才回到 markdown。
+  var _editingProfile = false;
   /// 档案输入框是否聚焦。聚焦时才需要「收起键盘」这个出口。
   var _profileFocused = false;
   var _listening = false;
@@ -264,6 +329,23 @@ class _PersonPageState extends State<PersonPage>
       setState(() {
         if (person is Map) {
           _name = '${person['name'] ?? _name}';
+          _nicknames = [
+            for (final item in person['nicknames'] is List ? person['nicknames'] as List : const [])
+              if (item is String && item.trim().isNotEmpty) item.trim(),
+          ];
+          _shortNames = [
+            for (final item in person['shortNames'] is List ? person['shortNames'] as List : const [])
+              if (item is String && item.trim().isNotEmpty) item.trim(),
+          ];
+          _relation = _optionalString(person['relation']);
+          _location = _optionalString(person['location']);
+          _role = _optionalString(person['role']);
+          _facts = PersonFactRow.fromJson(person['facts']);
+          _avatarPath = _optionalString(person['avatarPath']);
+          _photos = [
+            for (final item in person['photos'] is List ? person['photos'] as List : const [])
+              if (item is Map) PersonPhotoRef.fromJson(Map<String, Object?>.from(item)),
+          ];
           _organizedAt = person['organizedAt'] as String?;
           final last = person['lastOrganize'];
           _lastOrganize = last is Map ? Map<String, Object?>.from(last) : null;
@@ -501,6 +583,12 @@ class _PersonPageState extends State<PersonPage>
       outcome = AsrOutcome(
         text: '',
         failure: AsrFailure(message: error.message, statusCode: error.statusCode),
+      );
+    } catch (error) {
+      // 兜底：异常漏出去会让「正在识别」一直挂着，用户不知道发生了什么。
+      outcome = AsrOutcome(
+        text: '',
+        failure: AsrFailure(message: '识别失败：$error', statusCode: 0),
       );
     }
     if (_closed) return;
@@ -746,6 +834,286 @@ class _PersonPageState extends State<PersonPage>
     await _load();
   }
 
+  String? _optionalString(Object? value) {
+    final text = '$value'.trim();
+    return text.isEmpty || text == 'null' ? null : text;
+  }
+
+  Future<void> _pickAvatar() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2048);
+    if (picked == null || !mounted) return;
+    final bytes = await picked.readAsBytes();
+    try {
+      final result = await widget.controller.api.postMultipartAllowError(
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/avatar'),
+        token: widget.controller.token,
+        fields: const {},
+        files: [(filename: 'avatar.jpg', bytes: bytes, mime: 'image/jpeg')],
+        fileField: 'file',
+      );
+      if (result.statusCode >= 400) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${result.body['error'] ?? '头像上传失败'}')),
+          );
+        }
+        return;
+      }
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _clearAvatar() async {
+    try {
+      await widget.controller.api.sendJson(
+        'DELETE',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/avatar'),
+        token: widget.controller.token,
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    }
+  }
+
+  Future<void> _addAlbumPhoto() async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2048);
+    if (picked == null || !mounted) return;
+    final bytes = await picked.readAsBytes();
+    try {
+      final result = await widget.controller.api.postMultipartAllowError(
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos'),
+        token: widget.controller.token,
+        fields: const {},
+        files: [(filename: 'photo.jpg', bytes: bytes, mime: 'image/jpeg')],
+        fileField: 'file',
+      );
+      if (result.statusCode >= 400) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${result.body['error'] ?? '上传失败'}')),
+          );
+        }
+        return;
+      }
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    }
+  }
+
+  Future<void> _patchAlbumPhoto(PersonPhotoRef photo, String note) async {
+    try {
+      await widget.controller.api.sendJson(
+        'PATCH',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos/${photo.id}'),
+        token: widget.controller.token,
+        body: {'note': note},
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    }
+  }
+
+  Future<void> _deleteAlbumPhoto(PersonPhotoRef photo) async {
+    final ok = await confirmDestructive(
+      context,
+      title: '删除这张照片',
+      message: '会从相册里移除，不影响原文里的聊天记录。',
+    );
+    if (!ok) return;
+    try {
+      await widget.controller.api.sendJson(
+        'DELETE',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos/${photo.id}'),
+        token: widget.controller.token,
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    }
+  }
+
+  Future<void> _manageAlbumPhoto(PersonPhotoRef photo) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('改说明'),
+              onTap: () => Navigator.pop(context, 'note'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+              title: Text('删除', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'delete') {
+      await _deleteAlbumPhoto(photo);
+      return;
+    }
+    final controller = TextEditingController(text: photo.note);
+    final note = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('照片说明'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(hintText: '可选，例如场合或出处'),
+          maxLines: 2,
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('保存')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (note == null || !mounted) return;
+    await _patchAlbumPhoto(photo, note);
+  }
+
+  Future<void> _editPersonMeta() async {
+    final relation = TextEditingController(text: _relation ?? '');
+    final location = TextEditingController(text: _location ?? '');
+    final role = TextEditingController(text: _role ?? '');
+    final nick = TextEditingController(text: _nicknames.join('、'));
+    final factRows = <(TextEditingController, TextEditingController)>[
+      for (final item in _facts) (TextEditingController(text: item.key), TextEditingController(text: item.value)),
+    ];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('编辑资料'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: relation, decoration: const InputDecoration(labelText: '关系')),
+                TextField(controller: location, decoration: const InputDecoration(labelText: '所在')),
+                TextField(controller: role, decoration: const InputDecoration(labelText: '身份或工作')),
+                TextField(controller: nick, decoration: const InputDecoration(labelText: '昵称（、分隔）')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('开放属性', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        setDialogState(() {
+                          factRows.add((TextEditingController(), TextEditingController()));
+                        });
+                      },
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('添加一行'),
+                    ),
+                  ],
+                ),
+                for (var i = 0; i < factRows.length; i++) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          children: [
+                            TextField(
+                              controller: factRows[i].$1,
+                              decoration: const InputDecoration(labelText: '名称'),
+                            ),
+                            TextField(
+                              controller: factRows[i].$2,
+                              decoration: const InputDecoration(labelText: '内容'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '移除这一行',
+                        onPressed: () {
+                          setDialogState(() {
+                            factRows[i].$1.dispose();
+                            factRows[i].$2.dispose();
+                            factRows.removeAt(i);
+                          });
+                        },
+                        icon: const Icon(Icons.remove_circle_outline),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) {
+      relation.dispose();
+      location.dispose();
+      role.dispose();
+      nick.dispose();
+      for (final row in factRows) {
+        row.$1.dispose();
+        row.$2.dispose();
+      }
+      return;
+    }
+    final nextFacts = [
+      for (final row in factRows)
+        if (row.$1.text.trim().isNotEmpty && row.$2.text.trim().isNotEmpty)
+          {'key': row.$1.text.trim(), 'value': row.$2.text.trim()},
+    ];
+    try {
+      await widget.controller.api.sendJson(
+        'PATCH',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}'),
+        token: widget.controller.token,
+        body: {
+          'relation': relation.text.trim(),
+          'location': location.text.trim(),
+          'role': role.text.trim(),
+          'nicknames': [
+            for (final part in nick.text.split('、'))
+              if (part.trim().isNotEmpty) part.trim(),
+          ],
+          'facts': nextFacts,
+        },
+      );
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    } finally {
+      relation.dispose();
+      location.dispose();
+      role.dispose();
+      nick.dispose();
+      for (final row in factRows) {
+        row.$1.dispose();
+        row.$2.dispose();
+      }
+    }
+  }
+
   Future<void> _saveProfile(String markdown) async {
     try {
       await widget.controller.api.sendJson(
@@ -759,6 +1127,7 @@ class _PersonPageState extends State<PersonPage>
       );
       // 存完就把键盘收掉：这一屏没有别的事可做，留着键盘只是挡内容。
       _profileFocus.unfocus();
+      if (mounted) setState(() => _editingProfile = false);
       await _load();
     } on ApiException catch (error) {
       if (mounted) {
@@ -1537,7 +1906,208 @@ class _PersonPageState extends State<PersonPage>
 
   /// 档案正文有改动，或输入框聚焦时，底部才出现操作行：
   /// 聚焦时给「收起键盘」，有改动时给「取消 / 保存」。都没有时这一行不占高度。
+  Widget _profileReadView(ParsedProfile parsed) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final tokens = AiTokens.of(context);
+    final shown = _name.isEmpty ? '未命名' : _name;
+    final chips = [
+      if ((_relation ?? '').isNotEmpty) _relation!,
+      if ((_location ?? '').isNotEmpty) _location!,
+      if ((_role ?? '').isNotEmpty) _role!,
+    ];
+    final howMet = parsed.basics['如何认识'];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s3),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PersonAvatar(
+              controller: widget.controller,
+              name: shown,
+              avatarPath: _avatarPath,
+              size: 56,
+              onTap: _pickAvatar,
+            ),
+            const SizedBox(width: AiSpace.s2),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(shown, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  if (_nicknames.isNotEmpty || _shortNames.isNotEmpty)
+                    Text(
+                      [
+                        if (_nicknames.isNotEmpty) '又名 ${_nicknames.join('、')}',
+                        if (_shortNames.isNotEmpty) '简称 ${_shortNames.join('、')}',
+                      ].join(' · '),
+                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted),
+                    ),
+                  if (chips.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final chip in chips)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(chip, style: theme.textTheme.labelSmall),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                TextButton(onPressed: _editPersonMeta, child: const Text('编辑资料')),
+                TextButton(
+                  onPressed: () => setState(() => _editingProfile = true),
+                  child: const Text('编辑全文'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (_avatarPath != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(onPressed: _clearAvatar, child: const Text('恢复为首字头像')),
+          ),
+        const SizedBox(height: AiSpace.s1),
+        SizedBox(
+          height: _photos.any((photo) => photo.note.isNotEmpty) ? 104 : 88,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final photo in _photos)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    onLongPress: () => _manageAlbumPhoto(photo),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(AiRadius.card),
+                          child: PersonAvatar(
+                            controller: widget.controller,
+                            name: shown,
+                            avatarPath: photo.path,
+                            size: 72,
+                          ),
+                        ),
+                        if (photo.note.isNotEmpty)
+                          SizedBox(
+                            width: 72,
+                            child: Text(
+                              photo.note,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              Material(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AiRadius.card),
+                child: InkWell(
+                  onTap: _addAlbumPhoto,
+                  borderRadius: BorderRadius.circular(AiRadius.card),
+                  child: const SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: Icon(Icons.add_photo_alternate_outlined),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AiSpace.s2),
+        if (_facts.isNotEmpty)
+          _profileCard(
+            title: '更多资料',
+            child: Column(
+              children: [
+                for (final fact in _facts)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 88,
+                          child: Text(fact.key, style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted)),
+                        ),
+                        Expanded(child: Text(fact.value, style: theme.textTheme.bodyMedium)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (howMet != null && howMet.isNotEmpty) ...[
+          const SizedBox(height: AiSpace.s2),
+          _profileCard(
+            title: '如何认识',
+            child: Text(howMet, style: theme.textTheme.bodyMedium?.copyWith(height: 1.5)),
+          ),
+        ],
+        for (final section in parsed.sections) ...[
+          const SizedBox(height: AiSpace.s2),
+          _profileCard(
+            title: section.title,
+            child: Text(
+              profileSectionEmpty(section.body) ? '还没有' : section.body,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                height: 1.5,
+                color: profileSectionEmpty(section.body) ? tokens.muted : scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _profileCard({required String title, required Widget child}) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AiSpace.s2),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AiRadius.card),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: AiSpace.s1),
+          child,
+        ],
+      ),
+    );
+  }
+
   Widget _profilePane() {
+    if (!_editingProfile) {
+      return _profileReadView(parsePersonProfile(_profileEditor.text));
+    }
     final showBar = _profileFocused || _profileDirty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s1),

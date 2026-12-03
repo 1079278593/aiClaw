@@ -4,6 +4,7 @@ import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/reflection_groups.dart';
 import 'ai_theme.dart';
+import 'person_avatar.dart';
 import 'person_page.dart';
 import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
@@ -42,15 +43,25 @@ class PersonSummary {
         name = '${json['name'] ?? ''}',
         preview = '${json['preview'] ?? '空'}',
         updatedAt = '${json['updatedAt'] ?? ''}',
+        avatarPath = _optionalPath(json['avatarPath']),
+        relation = _optionalPath(json['relation']),
         nicknames = [
           for (final item in json['nicknames'] is List ? json['nicknames'] as List : const [])
             if (item is String && item.trim().isNotEmpty) item.trim(),
         ];
 
+  static String? _optionalPath(Object? value) {
+    final text = '$value'.trim();
+    if (text.isEmpty || text == 'null') return null;
+    return text;
+  }
+
   final String id;
   final String name;
   final String preview;
   final String updatedAt;
+  final String? avatarPath;
+  final String? relation;
 
   /// 别称。列表里用它区分同名的人，也顺带告诉用户「这个人还叫这些」。
   final List<String> nicknames;
@@ -331,6 +342,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
         itemBuilder: (context, index) {
           final person = _people[index];
           return _PersonCard(
+            controller: widget.controller,
             person: person,
             onTap: () => _open(person),
             onLongPress: () => _cardMenu(person),
@@ -400,11 +412,13 @@ class _PeopleListPageState extends State<PeopleListPage> {
 /// 三行内容上会显得又空又散。这里自己排版，行距按字号收紧。
 class _PersonCard extends StatelessWidget {
   const _PersonCard({
+    required this.controller,
     required this.person,
     required this.onTap,
     this.onLongPress,
   });
 
+  final AppController controller;
   final PersonSummary person;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -431,7 +445,11 @@ class _PersonCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Avatar(name: person.name),
+              PersonAvatar(
+                controller: controller,
+                name: person.name,
+                avatarPath: person.avatarPath,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -494,38 +512,6 @@ class _PersonCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 圆形首字头像。人名第一个字比一个通用小人图标更容易一眼认出。
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final trimmed = name.trim();
-    // 取首个「字」（runes），避免把代理对切成半个字符。
-    final initial = trimmed.isEmpty ? '?' : String.fromCharCode(trimmed.runes.first);
-    return Container(
-      width: 38,
-      height: 38,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        // 浅主色底，不铺纯主色：主色面积要控制在 10% 以内（design/01 一·2）。
-        color: scheme.primaryContainer,
-        shape: BoxShape.circle,
-      ),
-      child: Text(
-        initial,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: scheme.onPrimaryContainer,
-            ),
       ),
     );
   }

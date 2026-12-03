@@ -709,6 +709,14 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         text: '',
         failure: AsrFailure(message: error.message, statusCode: error.statusCode),
       );
+    } catch (error) {
+      // 兜底：绝不能因为一个没预料到的异常让占位气泡永远停在「正在识别」。
+      // 之前只 catch 了 `ApiException`，超时/协议异常会漏出来，
+      // 气泡就一直是三个点在跳，用户以为卡死。
+      outcome = AsrOutcome(
+        text: '',
+        failure: AsrFailure(message: '识别失败：$error', statusCode: 0),
+      );
     }
     _applyVoiceOutcome(sessionId: sessionId, message: message, outcome: outcome, person: person);
   }

@@ -48,6 +48,14 @@ export type OrganizeOutcome = {
   message?: string;
 };
 
+export type PersonFact = { key: string; value: string };
+
+export type PersonPhoto = {
+  id: string;
+  file: string;
+  note?: string;
+};
+
 export type Person = {
   id: string;
   name: string;
@@ -55,11 +63,52 @@ export type Person = {
   shortNames: string[];
   createdAt: string;
   updatedAt: string;
+  /** 关系标签，身份层字段，以 meta 为准。 */
+  relation?: string;
+  /** 所在。 */
+  location?: string;
+  /** 身份或工作。 */
+  role?: string;
+  /** `media/` 内头像文件名，通常为 `avatar.jpg`。 */
+  avatar?: string;
+  /** 开放属性列表（生日、忌口等）。 */
+  facts?: PersonFact[];
+  /** 资料相册，文件在 `media/`。 */
+  photos?: PersonPhoto[];
   organizedAt?: string;
   lastOrganize?: OrganizeOutcome;
   /** 最近一次自动整理算在哪一天。`daily` 节奏用它判断今天是否需要再跑。 */
   organizeWindow?: OrganizeWindow;
 };
+
+/** 列表/档案顶栏用的头像相对路径（相对数据根）。 */
+export function personAvatarPath(person: Pick<Person, "id" | "avatar">): string | undefined {
+  if (!person.avatar?.trim()) return undefined;
+  return `people/${person.id}/media/${person.avatar}`;
+}
+
+export function personPhotoPath(personId: string, file: string): string {
+  return `people/${personId}/media/${file}`;
+}
+
+/** API 下发：补上头像/照片的相对路径，便于 App 直接用 `/api/image`。 */
+export type PersonPhotoClient = PersonPhoto & { path: string };
+
+export type PersonClient = Person & {
+  avatarPath: string | null;
+  photos: PersonPhotoClient[];
+};
+
+export function personForClient(person: Person): PersonClient {
+  return {
+    ...person,
+    avatarPath: personAvatarPath(person) ?? null,
+    photos: (person.photos ?? []).map((photo) => ({
+      ...photo,
+      path: personPhotoPath(person.id, photo.file),
+    })),
+  };
+}
 
 export type PersonEntry = {
   id: string;
@@ -87,6 +136,11 @@ function personDir(id: string, userDataDir?: string): string {
   return dir;
 }
 
+/** 供 media、profile-meta 等模块拼路径，规则与 store 内一致。 */
+export function resolvePersonDir(id: string, userDataDir?: string): string {
+  return personDir(id, userDataDir);
+}
+
 function newStamp(): string {
   return new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 }
@@ -102,6 +156,26 @@ async function writeAtomic(file: string, content: string): Promise<void> {
   await writeFileAtomic(file, content);
 }
 
+function cleanOptional(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function readPhotos(raw: unknown): PersonPhoto[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PersonPhoto[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const id = `${record.id ?? ""}`.trim();
+    const file = `${record.file ?? ""}`.trim();
+    if (!id || !file || !/^[A-Za-z0-9._-]+$/.test(file)) continue;
+    const note = cleanOptional(`${record.note ?? ""}`);
+    out.push(note ? { id, file, note } : { id, file });
+  }
+  return out;
+}
+
 function personFile(person: Person): string {
   const data: Record<string, unknown> = {
     id: person.id,
@@ -111,6 +185,12 @@ function personFile(person: Person): string {
     createdAt: person.createdAt,
     updatedAt: person.updatedAt,
   };
+  if (cleanOptional(person.relation)) data.relation = person.relation!.trim();
+  if (cleanOptional(person.location)) data.location = person.location!.trim();
+  if (cleanOptional(person.role)) data.role = person.role!.trim();
+  if (cleanOptional(person.avatar)) data.avatar = person.avatar!.trim();
+  if (person.facts?.length) data.facts = person.facts;
+  if (person.photos?.length) data.photos = person.photos;
   if (person.organizedAt) data.organizedAt = person.organizedAt;
   if (person.lastOrganize) data.lastOrganize = person.lastOrganize;
   if (person.organizeWindow) data.organizeWindow = person.organizeWindow;
@@ -137,31 +217,62 @@ function readWindow(raw: unknown): OrganizeWindow | undefined {
   return { day };
 }
 
-async function readPerson(id: string, userDataDir?: string): Promise<Person> {
+export async function readPerson(id: string, userDataDir?: string): Promise<Person> {
   try {
     const raw = JSON.parse(await readFile(path.join(personDir(id, userDataDir), "meta.json"), "utf-8")) as Person & {
       lastOrganize?: unknown;
+      facts?: unknown;
+      photos?: unknown;
     };
     const lastOrganize = readOutcome(raw.lastOrganize);
     const organizeWindow = readWindow(raw.organizeWindow);
-    return {
+    const { identityFromProfileMarkdown, namesFromProfileMarkdown, normalizeFacts } = await import(
+      "./profile-meta.js"
+    );
+    let person: Person = {
       id: raw.id,
       name: raw.name ?? "",
       nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
       shortNames: Array.isArray(raw.shortNames) ? raw.shortNames : [],
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
+      ...(cleanOptional(raw.relation) ? { relation: raw.relation!.trim() } : {}),
+      ...(cleanOptional(raw.location) ? { location: raw.location!.trim() } : {}),
+      ...(cleanOptional(raw.role) ? { role: raw.role!.trim() } : {}),
+      ...(cleanOptional(raw.avatar) ? { avatar: raw.avatar!.trim() } : {}),
+      facts: normalizeFacts(raw.facts),
+      photos: readPhotos(raw.photos),
       ...(raw.organizedAt ? { organizedAt: raw.organizedAt } : {}),
       ...(lastOrganize ? { lastOrganize } : {}),
       ...(organizeWindow ? { organizeWindow } : {}),
     };
+    // 旧库：身份还在 profile 里，读一次迁进 meta（只在缺字段时补）。
+    const needsIdentity =
+      !person.relation && !person.location && !person.role;
+    if (needsIdentity) {
+      try {
+        const profile = await readFile(path.join(personDir(id, userDataDir), "profile.md"), "utf-8");
+        const fromProfile = identityFromProfileMarkdown(profile);
+        person = {
+          ...person,
+          ...(fromProfile.relation ? { relation: fromProfile.relation } : {}),
+          ...(fromProfile.location ? { location: fromProfile.location } : {}),
+          ...(fromProfile.role ? { role: fromProfile.role } : {}),
+        };
+        const names = namesFromProfileMarkdown(profile);
+        if (names.name && !person.name) person = { ...person, name: names.name };
+      } catch {
+        // 无档案时跳过
+      }
+    }
+    return person;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new PeopleError("文件不存在或已被删除", 404);
     throw error;
   }
 }
 
-async function savePerson(person: Person, userDataDir?: string): Promise<void> {
+export async function savePerson(person: Person, userDataDir?: string): Promise<void> {
   await writeAtomic(path.join(personDir(person.id, userDataDir), "meta.json"), personFile(person));
 }
 
@@ -286,6 +397,8 @@ export async function createPerson(name: string, userDataDir?: string): Promise<
   await writeAtomic(path.join(dir, "digest.md"), EMPTY_DIGEST);
   await writeAtomic(path.join(dir, "current.md"), EMPTY_CURRENT);
   await writeAtomic(path.join(dir, "entries.jsonl"), "");
+  const { syncProfileBasics } = await import("./profile-meta.js");
+  await syncProfileBasics(person.id, person, userDataDir);
   return { person, created: true };
 }
 
@@ -301,17 +414,28 @@ export async function getPersonRecord(id: string, userDataDir?: string): Promise
   return { person, profile, digest, current };
 }
 
-export async function updatePersonNames(
-  id: string,
-  patch: { name?: string; nicknames?: string[]; shortNames?: string[] },
-  userDataDir?: string,
-): Promise<Person> {
+export type PersonMetaPatch = {
+  name?: string;
+  nicknames?: string[];
+  shortNames?: string[];
+  relation?: string;
+  location?: string;
+  role?: string;
+  facts?: PersonFact[];
+};
+
+export async function updatePersonMeta(id: string, patch: PersonMetaPatch, userDataDir?: string): Promise<Person> {
+  const { normalizeFacts, syncProfileBasics } = await import("./profile-meta.js");
   const person = await readPerson(id, userDataDir);
   const next: Person = {
     ...person,
     name: patch.name !== undefined ? patch.name.trim() : person.name,
     nicknames: patch.nicknames !== undefined ? cleanList(patch.nicknames) : person.nicknames,
     shortNames: patch.shortNames !== undefined ? cleanList(patch.shortNames) : person.shortNames,
+    relation: patch.relation !== undefined ? cleanOptional(patch.relation) : person.relation,
+    location: patch.location !== undefined ? cleanOptional(patch.location) : person.location,
+    role: patch.role !== undefined ? cleanOptional(patch.role) : person.role,
+    facts: patch.facts !== undefined ? normalizeFacts(patch.facts) : person.facts,
   };
   if (!next.name) throw new PeopleError("称呼不能为空", 400);
   await assertNamesFree(personLabels(next), id, userDataDir);
@@ -321,7 +445,17 @@ export async function updatePersonNames(
     await writeAtomic(profilePath, replaceUneditedName(profile, person.name, next.name));
   }
   await savePerson(next, userDataDir);
+  await syncProfileBasics(id, next, userDataDir);
   return next;
+}
+
+/** @deprecated 用 [updatePersonMeta]，保留别名以免路由漏改。 */
+export async function updatePersonNames(
+  id: string,
+  patch: { name?: string; nicknames?: string[]; shortNames?: string[] },
+  userDataDir?: string,
+): Promise<Person> {
+  return updatePersonMeta(id, patch, userDataDir);
 }
 
 export async function deletePerson(id: string, userDataDir?: string): Promise<void> {
@@ -446,6 +580,8 @@ export async function saveProfileDocument(
   await writeAtomic(file, markdown.endsWith("\n") ? markdown : `${markdown}\n`);
   const next = { ...person, name: names.name, nicknames: names.nicknames, shortNames: names.shortNames };
   await savePerson(next, userDataDir);
+  const { syncProfileBasics } = await import("./profile-meta.js");
+  await syncProfileBasics(id, next, userDataDir);
   return next;
 }
 

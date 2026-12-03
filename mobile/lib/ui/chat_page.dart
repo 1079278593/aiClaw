@@ -207,11 +207,18 @@ class _ChatPageState extends State<ChatPage> {
     final sessionId = widget.controller.machine.currentSessionId;
     _resetVoiceState();
     if (sessionId == null || sessionId.isEmpty) return;
-    widget.controller.beginVoiceMessage(
+    final started = widget.controller.beginVoiceMessage(
       sessionId: sessionId,
       bytes: bytes,
       person: widget.consult,
     );
+    // 占位气泡没建起来（多半是连接断了）：必须给一句话，
+    // 否则用户说完话什么都没有，会以为录音被吞了。
+    if (started == null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.controller.socket.isOpen ? '语音消息未能创建，请重试' : '未连接服务器，语音未发送')),
+      );
+    }
   }
 
   /// 用户中途松手前滑出了组件（`onDragCancel`）。

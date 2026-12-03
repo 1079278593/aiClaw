@@ -172,4 +172,47 @@ void main() {
     expect(outcome.text, '重试成功');
     expect(path, '/api/asr/transcribe/abcdef0123456789');
   });
+
+  // 这条钉的是「不要把内部错误码当文案」。
+  // 之前服务端返回 409 `asr_disabled`，气泡里就原样显示 asr_disabled，
+  // 用户完全看不懂是服务端没开开关。
+  test('409 asr_disabled 翻成中文说明，而不是原样显示错误码', () async {
+    final server = await _serve((request) async {
+      request.response
+        ..statusCode = 409
+        ..write(jsonEncode({'error': 'asr_disabled'}));
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+
+    final client = AsrClient(ApiClient());
+    final outcome = await client.transcribe(
+      'http://127.0.0.1:${server.port}',
+      token: 'tok',
+      bytes: _bytes(),
+      filename: 'voice.m4a',
+    );
+
+    expect(outcome.failure!.message, isNot(contains('asr_disabled')));
+    expect(outcome.failure!.message, contains('未开启语音识别'));
+  });
+
+  // 请求挂住时必须有终点：否则占位气泡永远停在「正在识别」。
+  test('服务端不响应时不会一直等，会抛超时', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    // 故意不关闭响应：模拟连接被中间设备吞掉 / 服务端卡住。
+    server.listen((request) {});
+
+    final client = AsrClient(ApiClient(timeout: const Duration(milliseconds: 300), uploadTimeout: const Duration(milliseconds: 300)));
+    await expectLater(
+      () => client.transcribe(
+        'http://127.0.0.1:${server.port}',
+        token: 'tok',
+        bytes: _bytes(),
+        filename: 'voice.m4a',
+      ),
+      throwsA(isA<ApiException>()),
+    );
+  }, timeout: const Timeout(Duration(seconds: 20)));
 }

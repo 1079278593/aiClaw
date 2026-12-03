@@ -66,13 +66,46 @@ class AsrClient {
     return AsrOutcome(
       text: '',
       failure: AsrFailure(
-        message: '${result.body['error'] ?? '识别失败'}',
+        message: asrErrorMessage(
+          statusCode: result.statusCode,
+          raw: result.body['error'],
+          code: code,
+        ),
         statusCode: result.statusCode,
         clipId: result.body['clipId'] as String?,
         expired: result.statusCode == 410 || code == 'clip_gone',
       ),
     );
   }
+}
+
+/// 把服务端的错误码翻成人话。
+///
+/// 直接把 `asr_disabled` 这类内部标识丢给用户看不懂：这次就有人看到气泡里
+/// 只有一行 `asr_disabled`，既不知道是什么坏了，也不知道该找谁。
+String asrErrorMessage({
+  required int statusCode,
+  Object? raw,
+  String code = '',
+}) {
+  if (statusCode == 409 || raw == 'asr_disabled') {
+    return '服务端未开启语音识别（config.json 的 asr.enabled 为 false）';
+  }
+  if (statusCode == 410 || code == 'clip_gone') {
+    return '这段录音已过期，请重新说一遍';
+  }
+  if (statusCode == 401) return '登录已失效，请重新连接';
+  if (statusCode == 0) {
+    // 连接层失败：`ApiException.message` 已经是「无法连接服务器 / 超时」这类中文。
+    final message = '$raw'.trim();
+    return message.isEmpty ? '无法连接服务器' : message;
+  }
+  // 上游/服务端的其它错误本来就有中文说明，直接用；没有才退到通用文案。
+  final message = '$raw'.trim();
+  if (message.isEmpty || message.contains('_') || message == 'null') {
+    return '语音识别失败（HTTP $statusCode）';
+  }
+  return message;
 }
 
 /// 一次识别的结果。[text] 非空才代表真的识别到了话。

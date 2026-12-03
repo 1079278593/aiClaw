@@ -509,6 +509,14 @@ class _ReflectionPageState extends State<ReflectionPage> {
         );
       }
       return '';
+    } catch (error) {
+      // 音频本身还有价值：识别这条路出事也要放行上传，别让整条记录丢掉。
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('语音识别失败：$error，音频已保存')),
+        );
+      }
+      return '';
     } finally {
       if (mounted) setState(() => _transcribing = false);
     }

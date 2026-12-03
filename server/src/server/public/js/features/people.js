@@ -1,5 +1,11 @@
 import { jsonRequest, requestJson } from "../api.js";
 import { escHtml } from "../format.js";
+import {
+  parsePersonProfile,
+  personImageUrl,
+  personInitial,
+  profileSectionEmpty,
+} from "../people-profile-parse.js";
 
 export function createPeopleFeature({ state, actions }) {
   let sort = "recent";
@@ -8,6 +14,8 @@ export function createPeopleFeature({ state, actions }) {
   let detail = null;
   let entries = [];
   let pane = "raw";
+  /** 档案子模式：阅读 | 编辑资料 | 编辑全文 markdown。 */
+  let profileMode = "read";
   let mine = false;
   let note = false;
   let analysisSessions = [];
@@ -78,11 +86,20 @@ export function createPeopleFeature({ state, actions }) {
       });
     });
     toolbar.querySelector("#people-create")?.addEventListener("click", () => void createPerson());
-    list.innerHTML = people.map((person) => `
-      <button type="button" class="people-row ${person.id === personId ? "active" : ""}" data-id="${escHtml(person.id)}">
-        <strong>${escHtml(person.name || "")}</strong>
-        <span>${escHtml(person.preview || "空")}</span>
-      </button>`).join("") || `<p class="empty-state-copy">还没有人</p>`;
+    list.innerHTML = people.map((person) => {
+      const avatar = person.avatarPath ? personImageUrl(person.avatarPath) : "";
+      const initial = escHtml(personInitial(person.name));
+      const face = avatar
+        ? `<img class="people-row-avatar" src="${escHtml(avatar)}" alt="" loading="lazy">`
+        : `<span class="people-row-avatar people-row-avatar-fallback" aria-hidden="true">${initial}</span>`;
+      return `<button type="button" class="people-row ${person.id === personId ? "active" : ""}" data-id="${escHtml(person.id)}">
+        ${face}
+        <span class="people-row-text">
+          <strong>${escHtml(person.name || "")}</strong>
+          <span>${escHtml(person.preview || "空")}</span>
+        </span>
+      </button>`;
+    }).join("") || `<p class="empty-state-copy">还没有人</p>`;
     list.querySelectorAll(".people-row").forEach((button) => {
       button.addEventListener("click", () => void openPerson(button.dataset.id));
     });
@@ -302,6 +319,249 @@ export function createPeopleFeature({ state, actions }) {
     if (data.organizing) pollOrganize(id);
   }
 
+  function profileChips(person) {
+    return [person?.relation, person?.location, person?.role].map((item) => String(item ?? "").trim()).filter(Boolean);
+  }
+
+  function metaFactRowHtml(key = "", value = "", index = 0) {
+    return `<div class="people-meta-fact" data-fact-index="${index}">
+      <input type="text" data-fact-key placeholder="名称" value="${escHtml(key)}">
+      <input type="text" data-fact-value placeholder="内容" value="${escHtml(value)}">
+      <button type="button" data-fact-remove title="移除">×</button>
+    </div>`;
+  }
+
+  function renderProfileReadBody() {
+    const person = detail?.person || {};
+    const parsed = parsePersonProfile(detail?.profile || "");
+    const name = person.name || "";
+    const avatarUrl = personImageUrl(person.avatarPath);
+    const initial = escHtml(personInitial(name));
+    const chips = profileChips(person);
+    const nickBits = [];
+    if (person.nicknames?.length) nickBits.push(`又名 ${person.nicknames.join("、")}`);
+    if (person.shortNames?.length) nickBits.push(`简称 ${person.shortNames.join("、")}`);
+    const nickLine = nickBits.length ? `<p class="people-profile-nick">${escHtml(nickBits.join(" · "))}</p>` : "";
+    const chipHtml = chips.length
+      ? `<div class="people-profile-chips">${chips.map((chip) => `<span class="people-profile-chip">${escHtml(chip)}</span>`).join("")}</div>`
+      : "";
+    const face = avatarUrl
+      ? `<img class="people-profile-avatar" src="${escHtml(avatarUrl)}" alt="">`
+      : `<span class="people-profile-avatar people-profile-avatar-fallback">${initial}</span>`;
+    const clearAvatar = person.avatarPath
+      ? `<button type="button" id="people-avatar-clear" class="people-link-btn">恢复为首字头像</button>`
+      : "";
+    const photos = person.photos || [];
+    const album = `<div class="people-album">
+      ${photos.map((photo) => {
+        const src = personImageUrl(photo.path);
+        const note = photo.note ? `<span class="people-album-note">${escHtml(photo.note)}</span>` : "";
+        return `<button type="button" class="people-album-thumb" data-photo-id="${escHtml(photo.id)}">
+          <img src="${escHtml(src)}" alt="" loading="lazy">${note}
+        </button>`;
+      }).join("")}
+      <label class="people-album-add" title="添加照片">
+        <input type="file" id="people-album-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+        <span aria-hidden="true">+</span>
+      </label>
+    </div>`;
+    const facts = (person.facts || []).filter((item) => item?.key && item?.value);
+    const factsCard = facts.length
+      ? `<section class="people-profile-card"><h3>更多资料</h3>${facts.map((fact) => `<div class="people-fact-row"><span>${escHtml(fact.key)}</span><p>${escHtml(fact.value)}</p></div>`).join("")}</section>`
+      : "";
+    const howMet = parsed.basics["如何认识"];
+    const howMetCard = howMet
+      ? `<section class="people-profile-card"><h3>如何认识</h3><p class="people-profile-copy">${escHtml(howMet)}</p></section>`
+      : "";
+    const sections = parsed.sections.map((section) => {
+      const empty = profileSectionEmpty(section.body);
+      const body = empty ? "还没有" : section.body;
+      return `<section class="people-profile-card"><h3>${escHtml(section.title)}</h3><p class="people-profile-copy${empty ? " muted" : ""}">${escHtml(body)}</p></section>`;
+    }).join("");
+    return `<div class="people-profile-read">
+      <div class="people-profile-bar">
+        <span class="people-profile-hint">身份与开放属性在「编辑资料」；长篇叙述在「编辑全文」。</span>
+        <div class="people-profile-bar-actions">
+          <button type="button" id="people-profile-meta">编辑资料</button>
+          <button type="button" id="people-profile-full">编辑全文</button>
+        </div>
+      </div>
+      <div class="people-profile-head">
+        <label class="people-avatar-hit" title="点头像上传">
+          <input type="file" id="people-avatar-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          ${face}
+        </label>
+        <div class="people-profile-head-text">
+          <h2>${escHtml(name || "未命名")}</h2>
+          ${nickLine}
+          ${chipHtml}
+        </div>
+      </div>
+      ${clearAvatar}
+      ${album}
+      ${factsCard}
+      ${howMetCard}
+      ${sections}
+    </div>`;
+  }
+
+  function renderProfileMetaBody() {
+    const person = detail?.person || {};
+    const facts = person.facts || [];
+    const factRows = facts.length
+      ? facts.map((fact, index) => metaFactRowHtml(fact.key, fact.value, index)).join("")
+      : metaFactRowHtml("", "", 0);
+    return `<form id="people-meta-form" class="people-meta-form">
+      <div class="people-profile-bar">
+        <span class="people-profile-hint">保存后会同步档案里的「基本信息」，「如何认识」仍只在全文里改。</span>
+        <div class="people-profile-bar-actions">
+          <button type="button" id="people-meta-cancel">取消</button>
+          <button type="submit" id="people-meta-save">保存</button>
+        </div>
+      </div>
+      <label>关系<input id="people-meta-relation" value="${escHtml(person.relation || "")}"></label>
+      <label>所在<input id="people-meta-location" value="${escHtml(person.location || "")}"></label>
+      <label>身份或工作<input id="people-meta-role" value="${escHtml(person.role || "")}"></label>
+      <label>昵称（、分隔）<input id="people-meta-nick" value="${escHtml((person.nicknames || []).join("、"))}"></label>
+      <div class="people-meta-facts-head">
+        <span>开放属性</span>
+        <button type="button" id="people-meta-add-fact">添加一行</button>
+      </div>
+      <div id="people-meta-facts">${factRows}</div>
+    </form>`;
+  }
+
+  function bindMetaFactList(stage, container) {
+    if (!container) return;
+    container.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-fact-remove]");
+      if (!button) return;
+      const row = button.closest(".people-meta-fact");
+      row?.remove();
+    });
+    stage.querySelector("#people-meta-add-fact")?.addEventListener("click", () => {
+      const index = container.querySelectorAll(".people-meta-fact").length;
+      container.insertAdjacentHTML("beforeend", metaFactRowHtml("", "", index));
+    });
+  }
+
+  async function uploadPersonAvatar(file) {
+    if (!file || !personId) return;
+    const body = new FormData();
+    body.set("file", file, file.name);
+    const { response, data } = await requestJson(`/api/people/${personId}/avatar`, { method: "POST", body });
+    if (!response.ok) {
+      actions.showError?.(data.error || "头像上传失败");
+      return;
+    }
+    await reloadDetail();
+  }
+
+  async function clearPersonAvatar() {
+    if (!personId) return;
+    const { response, data } = await requestJson(`/api/people/${personId}/avatar`, { method: "DELETE" });
+    if (!response.ok) actions.showError?.(data.error || "清除头像失败");
+    else await reloadDetail();
+  }
+
+  async function uploadAlbumPhoto(file) {
+    if (!file || !personId) return;
+    const body = new FormData();
+    body.set("file", file, file.name);
+    const { response, data } = await requestJson(`/api/people/${personId}/photos`, { method: "POST", body });
+    if (!response.ok) actions.showError?.(data.error || "上传失败");
+    else await reloadDetail();
+  }
+
+  async function patchAlbumPhoto(photoId, note) {
+    const { response, data } = await requestJson(
+      `/api/people/${personId}/photos/${photoId}`,
+      jsonRequest("PATCH", { note }),
+    );
+    if (!response.ok) actions.showError?.(data.error || "说明没保存");
+    else await reloadDetail();
+  }
+
+  async function deleteAlbumPhoto(photoId) {
+    const { response, data } = await requestJson(`/api/people/${personId}/photos/${photoId}`, { method: "DELETE" });
+    if (!response.ok) actions.showError?.(data.error || "删除失败");
+    else await reloadDetail();
+  }
+
+  async function manageAlbumPhoto(photo) {
+    const edit = window.confirm(`${photo.note ? `说明：${photo.note}\n\n` : ""}确定 = 改说明\n取消 = 看看是否删除`);
+    if (edit) {
+      const note = window.prompt("照片说明", photo.note || "");
+      if (note !== null) await patchAlbumPhoto(photo.id, note.trim());
+      return;
+    }
+    if (window.confirm("删除这张照片？")) await deleteAlbumPhoto(photo.id);
+  }
+
+  async function savePersonMeta(event) {
+    event?.preventDefault?.();
+    if (!personId) return;
+    const container = document.getElementById("people-meta-facts");
+    const facts = [];
+    container?.querySelectorAll(".people-meta-fact").forEach((row) => {
+      const key = row.querySelector("[data-fact-key]")?.value?.trim();
+      const value = row.querySelector("[data-fact-value]")?.value?.trim();
+      if (key && value) facts.push({ key, value });
+    });
+    const nickRaw = document.getElementById("people-meta-nick")?.value ?? "";
+    const body = {
+      relation: document.getElementById("people-meta-relation")?.value?.trim() ?? "",
+      location: document.getElementById("people-meta-location")?.value?.trim() ?? "",
+      role: document.getElementById("people-meta-role")?.value?.trim() ?? "",
+      nicknames: nickRaw.split("、").map((part) => part.trim()).filter(Boolean),
+      facts,
+    };
+    const { response, data } = await requestJson(`/api/people/${personId}`, jsonRequest("PATCH", body));
+    if (!response.ok) {
+      actions.showError?.(data.error || "资料没保存");
+      return;
+    }
+    profileMode = "read";
+    await reloadDetail();
+  }
+
+  function bindProfileRead(stage) {
+    stage.querySelector("#people-profile-meta")?.addEventListener("click", () => {
+      profileMode = "meta";
+      renderStage();
+    });
+    stage.querySelector("#people-profile-full")?.addEventListener("click", () => {
+      profileMode = "full";
+      renderStage();
+    });
+    stage.querySelector("#people-avatar-file")?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      void uploadPersonAvatar(file);
+    });
+    stage.querySelector("#people-avatar-clear")?.addEventListener("click", () => void clearPersonAvatar());
+    stage.querySelector("#people-album-file")?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      void uploadAlbumPhoto(file);
+    });
+    stage.querySelectorAll("[data-photo-id]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const photo = (detail?.person?.photos || []).find((item) => item.id === button.dataset.photoId);
+        if (photo) void manageAlbumPhoto(photo);
+      });
+    });
+  }
+
+  function bindProfileMeta(stage) {
+    stage.querySelector("#people-meta-cancel")?.addEventListener("click", () => {
+      profileMode = "read";
+      renderStage();
+    });
+    stage.querySelector("#people-meta-form")?.addEventListener("submit", (event) => void savePersonMeta(event));
+    bindMetaFactList(stage, stage.querySelector("#people-meta-facts"));
+  }
+
   function renderStage() {
     const panel = document.getElementById("document-panel");
     if (!panel || state.panel !== "people") return;
@@ -325,6 +585,18 @@ export function createPeopleFeature({ state, actions }) {
         ${pending ? `<p>还有原文没写入摘要</p>` : ""}
         <article class="people-doc">${escHtml(detail?.digest || "还没有摘要")}</article>`;
     } else if (pane === "profile") {
+      const profileBody = profileMode === "full"
+        ? `<div class="people-profile-bar">
+            <span class="people-profile-hint">整篇 markdown；「基本信息」里固定字段建议用「编辑资料」维护。</span>
+            <div class="people-profile-bar-actions">
+              <button type="button" id="people-profile-read-back">返回阅读</button>
+              <button type="button" id="people-profile-save" disabled>保存</button>
+            </div>
+          </div>
+          <textarea id="people-profile" spellcheck="false" placeholder="还没有档案">${escHtml(detail?.profile || "")}</textarea>`
+        : profileMode === "meta"
+          ? renderProfileMetaBody()
+          : renderProfileReadBody();
       stage.innerHTML = `
         <div class="people-panes">
           <button type="button" data-pane="raw">原文</button>
@@ -332,25 +604,30 @@ export function createPeopleFeature({ state, actions }) {
           <button type="button" data-pane="profile" class="active">档案</button>
         </div>
         ${analysisBar()}
-        <div class="people-profile-bar">
-          <span class="people-profile-hint">档案是整理后的结论，这里可以直接改。改完点保存。</span>
-          <button type="button" id="people-profile-save" disabled>保存</button>
-        </div>
-        <textarea id="people-profile" spellcheck="false" placeholder="还没有档案">${escHtml(detail?.profile || "")}</textarea>`;
-      const input = stage.querySelector("#people-profile");
-      const save = stage.querySelector("#people-profile-save");
-      const markDirty = () => {
-        if (save) save.disabled = input.value === (detail?.profile || "");
-      };
-      input?.addEventListener("input", markDirty);
-      // Ctrl/Cmd+S 直接保存：这一屏没有别的输入焦点，不该逼人去找按钮。
-      input?.addEventListener("keydown", (event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-          event.preventDefault();
-          void saveProfile();
-        }
-      });
-      save?.addEventListener("click", () => void saveProfile());
+        ${profileBody}`;
+      if (profileMode === "full") {
+        const input = stage.querySelector("#people-profile");
+        const save = stage.querySelector("#people-profile-save");
+        const markDirty = () => {
+          if (save) save.disabled = input.value === (detail?.profile || "");
+        };
+        input?.addEventListener("input", markDirty);
+        input?.addEventListener("keydown", (event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+            event.preventDefault();
+            void saveProfile();
+          }
+        });
+        save?.addEventListener("click", () => void saveProfile());
+        stage.querySelector("#people-profile-read-back")?.addEventListener("click", () => {
+          profileMode = "read";
+          renderStage();
+        });
+      } else if (profileMode === "meta") {
+        bindProfileMeta(stage);
+      } else {
+        bindProfileRead(stage);
+      }
     } else {
       stage.innerHTML = `
         <div class="people-panes">
@@ -390,6 +667,7 @@ export function createPeopleFeature({ state, actions }) {
     stage.querySelectorAll("[data-pane]").forEach((button) => {
       button.addEventListener("click", () => {
         pane = button.dataset.pane;
+        if (pane !== "profile") profileMode = "read";
         renderStage();
         syncThread();
       });

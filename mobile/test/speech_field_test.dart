@@ -58,4 +58,27 @@ void main() {
     await tester.pump();
     expect(scroll.position.pixels, closeTo(scroll.position.maxScrollExtent, 1));
   });
+
+  test('档案基本信息拆成键值，空字段不展示', () {
+    const raw = '''---
+schemaVersion: 1
+---
+
+## 基本信息
+- 称呼：阿宁
+- 昵称：
+- 关系：同事
+- 所在：上海
+
+## 近况
+
+无
+''';
+    final parsed = parsePersonProfile(raw);
+    expect(parsed.basics['称呼'], '阿宁');
+    expect(parsed.basics.containsKey('昵称'), false);
+    expect(parsed.basics['关系'], '同事');
+    expect(parsed.sections.single.title, '近况');
+    expect(profileSectionEmpty(parsed.sections.single.body), true);
+  });
 }

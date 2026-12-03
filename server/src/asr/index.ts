@@ -113,7 +113,25 @@ export async function transcribe(config: AsrConfig, input: TranscribeInput): Pro
   if (cleaned.length < config.minTextLength) {
     return { ok: true, text: "", skipped: "silent" };
   }
+  // VAD 关闭后上游对**非人声**（纯音、室内底噪、键盘声）会编出一两个字，
+  // 最常见的是「我。」「嗯。」「啊。」。实测：1.5s 纯 440Hz 正弦 → "我。"。
+  // 这类结果没有信息量，当成静音丢掉；真说了「好」「不」的场景极少，
+  // 而且用户看到一个字反而会怀疑识别坏了。
+  if (isLikelyHallucination(cleaned)) {
+    return { ok: true, text: "", skipped: "silent" };
+  }
   return { ok: true, text: cleaned };
+}
+
+/**
+ * 只有一个汉字（可带标点）的识别结果视为幻觉。
+ *
+ * 判据故意收得很紧：只丢掉「长度 1 且是汉字」的结果。
+ * 英文一个字母（"a"）同样处理，因为那也只可能来自噪声。
+ */
+function isLikelyHallucination(text: string): boolean {
+  const core = text.replace(/[\s，。、！？,.;!?~～…]/g, "");
+  return core.length === 1;
 }
 
 function extOf(filename: string): string {
