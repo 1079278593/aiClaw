@@ -186,8 +186,15 @@ class _PersonPageState extends State<PersonPage>
   /// 档案正文相对已保存内容有没有改动。用来决定「保存」「取消」要不要出现，
   /// 也用来在切页 / 关抽屉前提示。只比文本，不做撤销栈。
   var _profileDirty = false;
-  /// 档案是否正在整篇编辑。默认是按栏目阅读，点「编辑」才回到 markdown。
+  /// 档案按字段编辑。阅读时是标签+正文，点「编辑」后同一位置变成输入。
   var _editingProfile = false;
+  TextEditingController? _editRelation;
+  TextEditingController? _editLocation;
+  TextEditingController? _editRole;
+  TextEditingController? _editNick;
+  TextEditingController? _editHowMet;
+  List<TextEditingController>? _editSections;
+  List<(TextEditingController, TextEditingController)>? _editFacts;
   /// 档案输入框是否聚焦。聚焦时才需要「收起键盘」这个出口。
   var _profileFocused = false;
   var _listening = false;
@@ -249,6 +256,7 @@ class _PersonPageState extends State<PersonPage>
     widget.controller.removeListener(_onController);
     _input.dispose();
     _profileEditor.dispose();
+    _disposeFieldEditors();
     super.dispose();
   }
 
@@ -265,10 +273,143 @@ class _PersonPageState extends State<PersonPage>
 
   /// 放弃改动：原文搬回去，键盘收起。这是「取消」，不是「还原成刚打开时的样子」以外的任何操作。
   void _cancelProfileEdit() {
-    _profileEditor.text = _profile;
+    _disposeFieldEditors();
     _profileDirty = false;
-    _profileFocus.unfocus();
-    setState(() {});
+    setState(() => _editingProfile = false);
+  }
+
+  void _disposeFieldEditors() {
+    _editRelation?.dispose();
+    _editLocation?.dispose();
+    _editRole?.dispose();
+    _editNick?.dispose();
+    _editHowMet?.dispose();
+    for (final controller in _editSections ?? const <TextEditingController>[]) {
+      controller.dispose();
+    }
+    for (final row in _editFacts ?? const <(TextEditingController, TextEditingController)>[]) {
+      row.$1.dispose();
+      row.$2.dispose();
+    }
+    _editRelation = null;
+    _editLocation = null;
+    _editRole = null;
+    _editNick = null;
+    _editHowMet = null;
+    _editSections = null;
+    _editFacts = null;
+  }
+
+  void _listenField(TextEditingController controller) {
+    controller.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _beginFieldEdit() {
+    final parsed = parsePersonProfile(_profile);
+    _disposeFieldEditors();
+    _editRelation = TextEditingController(text: _relation ?? '');
+    _editLocation = TextEditingController(text: _location ?? '');
+    _editRole = TextEditingController(text: _role ?? '');
+    _editNick = TextEditingController(text: _nicknames.join('、'));
+    _editHowMet = TextEditingController(text: parsed.basics['如何认识'] ?? '');
+    _editSections = [for (final section in parsed.sections) TextEditingController(text: section.body)];
+    _editFacts = [
+      for (final fact in _facts) (TextEditingController(text: fact.key), TextEditingController(text: fact.value)),
+    ];
+    for (final controller in [_editRelation!, _editLocation!, _editRole!, _editNick!, _editHowMet!, ..._editSections!]) {
+      _listenField(controller);
+    }
+    for (final row in _editFacts!) {
+      _listenField(row.$1);
+      _listenField(row.$2);
+    }
+    setState(() => _editingProfile = true);
+  }
+
+  bool get _fieldsDirty {
+    if (!_editingProfile) return false;
+    final parsed = parsePersonProfile(_profile);
+    if ((_editRelation?.text.trim() ?? '') != (_relation ?? '')) return true;
+    if ((_editLocation?.text.trim() ?? '') != (_location ?? '')) return true;
+    if ((_editRole?.text.trim() ?? '') != (_role ?? '')) return true;
+    if ((_editNick?.text.trim() ?? '') != _nicknames.join('、')) return true;
+    if ((_editHowMet?.text.trim() ?? '') != (parsed.basics['如何认识'] ?? '')) return true;
+    final sections = parsed.sections;
+    final editors = _editSections ?? const <TextEditingController>[];
+    if (editors.length != sections.length) return true;
+    for (var i = 0; i < sections.length; i++) {
+      if (editors[i].text != sections[i].body) return true;
+    }
+    final facts = _editFacts ?? const <(TextEditingController, TextEditingController)>[];
+    if (facts.length != _facts.length) return true;
+    for (var i = 0; i < facts.length; i++) {
+      if (facts[i].$1.text.trim() != _facts[i].key || facts[i].$2.text.trim() != _facts[i].value) return true;
+    }
+    return false;
+  }
+
+  String _profileWithFieldEdits() {
+    final parsed = parsePersonProfile(_profile);
+    final how = _editHowMet?.text.trim() ?? '';
+    var markdown = _profile;
+    final basic = RegExp(r'(^##\s+基本信息\s*$)([\s\S]*?)(?=^## |\z)', multiLine: true);
+    final match = basic.firstMatch(markdown);
+    if (match != null) {
+      var block = match.group(0)!;
+      final line = RegExp(r'^-\s*如何认识[：:].*$', multiLine: true);
+      if (line.hasMatch(block)) {
+        block = block.replaceFirst(line, '- 如何认识：$how');
+      } else if (how.isNotEmpty) {
+        block = '${block.trimRight()}\n- 如何认识：$how\n';
+      }
+      markdown = markdown.replaceRange(match.start, match.end, block);
+    }
+    for (var i = 0; i < parsed.sections.length; i++) {
+      final title = parsed.sections[i].title;
+      final body = _editSections?[i].text ?? parsed.sections[i].body;
+      final section = RegExp('(^##\\s+${RegExp.escape(title)}\\s*\$)([\\s\\S]*?)(?=^## |\\z)', multiLine: true);
+      final found = section.firstMatch(markdown);
+      if (found == null) continue;
+      markdown = markdown.replaceRange(found.start, found.end, '## $title\n${body.trim()}\n');
+    }
+    return markdown;
+  }
+
+  Future<void> _saveFieldEdit() async {
+    final facts = [
+      for (final row in _editFacts ?? const <(TextEditingController, TextEditingController)>[])
+        if (row.$1.text.trim().isNotEmpty && row.$2.text.trim().isNotEmpty)
+          {'key': row.$1.text.trim(), 'value': row.$2.text.trim()},
+    ];
+    try {
+      await widget.controller.api.sendJson(
+        'PATCH',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}'),
+        token: widget.controller.token,
+        body: {
+          'relation': _editRelation?.text.trim() ?? '',
+          'location': _editLocation?.text.trim() ?? '',
+          'role': _editRole?.text.trim() ?? '',
+          'nicknames': [
+            for (final part in (_editNick?.text ?? '').split('、'))
+              if (part.trim().isNotEmpty) part.trim(),
+          ],
+          'facts': facts,
+        },
+      );
+      final nextProfile = _profileWithFieldEdits();
+      if (nextProfile != _profile) {
+        await _saveProfile(nextProfile);
+      } else if (mounted) {
+        _disposeFieldEditors();
+        setState(() => _editingProfile = false);
+        await _load();
+      }
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    }
   }
 
   void _onProfileFocusChanged() {
@@ -986,134 +1127,6 @@ class _PersonPageState extends State<PersonPage>
     await _patchAlbumPhoto(photo, note);
   }
 
-  Future<void> _editPersonMeta() async {
-    final relation = TextEditingController(text: _relation ?? '');
-    final location = TextEditingController(text: _location ?? '');
-    final role = TextEditingController(text: _role ?? '');
-    final nick = TextEditingController(text: _nicknames.join('、'));
-    final factRows = <(TextEditingController, TextEditingController)>[
-      for (final item in _facts) (TextEditingController(text: item.key), TextEditingController(text: item.value)),
-    ];
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('编辑资料'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: relation, decoration: const InputDecoration(labelText: '关系')),
-                TextField(controller: location, decoration: const InputDecoration(labelText: '所在')),
-                TextField(controller: role, decoration: const InputDecoration(labelText: '身份或工作')),
-                TextField(controller: nick, decoration: const InputDecoration(labelText: '昵称（、分隔）')),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text('开放属性', style: TextStyle(fontWeight: FontWeight.w600)),
-                    ),
-                    TextButton.icon(
-                      onPressed: () {
-                        setDialogState(() {
-                          factRows.add((TextEditingController(), TextEditingController()));
-                        });
-                      },
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('添加一行'),
-                    ),
-                  ],
-                ),
-                for (var i = 0; i < factRows.length; i++) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          children: [
-                            TextField(
-                              controller: factRows[i].$1,
-                              decoration: const InputDecoration(labelText: '名称'),
-                            ),
-                            TextField(
-                              controller: factRows[i].$2,
-                              decoration: const InputDecoration(labelText: '内容'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '移除这一行',
-                        onPressed: () {
-                          setDialogState(() {
-                            factRows[i].$1.dispose();
-                            factRows[i].$2.dispose();
-                            factRows.removeAt(i);
-                          });
-                        },
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || !mounted) {
-      relation.dispose();
-      location.dispose();
-      role.dispose();
-      nick.dispose();
-      for (final row in factRows) {
-        row.$1.dispose();
-        row.$2.dispose();
-      }
-      return;
-    }
-    final nextFacts = [
-      for (final row in factRows)
-        if (row.$1.text.trim().isNotEmpty && row.$2.text.trim().isNotEmpty)
-          {'key': row.$1.text.trim(), 'value': row.$2.text.trim()},
-    ];
-    try {
-      await widget.controller.api.sendJson(
-        'PATCH',
-        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}'),
-        token: widget.controller.token,
-        body: {
-          'relation': relation.text.trim(),
-          'location': location.text.trim(),
-          'role': role.text.trim(),
-          'nicknames': [
-            for (final part in nick.text.split('、'))
-              if (part.trim().isNotEmpty) part.trim(),
-          ],
-          'facts': nextFacts,
-        },
-      );
-      await _load();
-    } on ApiException catch (error) {
-      if (mounted) showApiError(context, error);
-    } finally {
-      relation.dispose();
-      location.dispose();
-      role.dispose();
-      nick.dispose();
-      for (final row in factRows) {
-        row.$1.dispose();
-        row.$2.dispose();
-      }
-    }
-  }
-
   Future<void> _saveProfile(String markdown) async {
     try {
       await widget.controller.api.sendJson(
@@ -1127,6 +1140,7 @@ class _PersonPageState extends State<PersonPage>
       );
       // 存完就把键盘收掉：这一屏没有别的事可做，留着键盘只是挡内容。
       _profileFocus.unfocus();
+      _disposeFieldEditors();
       if (mounted) setState(() => _editingProfile = false);
       await _load();
     } on ApiException catch (error) {
@@ -1911,11 +1925,6 @@ class _PersonPageState extends State<PersonPage>
     final scheme = theme.colorScheme;
     final tokens = AiTokens.of(context);
     final shown = _name.isEmpty ? '未命名' : _name;
-    final chips = [
-      if ((_relation ?? '').isNotEmpty) _relation!,
-      if ((_location ?? '').isNotEmpty) _location!,
-      if ((_role ?? '').isNotEmpty) _role!,
-    ];
     final howMet = parsed.basics['如何认识'];
     return ListView(
       padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s3),
@@ -1944,47 +1953,37 @@ class _PersonPageState extends State<PersonPage>
                       ].join(' · '),
                       style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted),
                     ),
-                  if (chips.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final chip in chips)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(chip, style: theme.textTheme.labelSmall),
-                          ),
-                      ],
-                    ),
-                  ],
                 ],
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                TextButton(onPressed: _editPersonMeta, child: const Text('编辑资料')),
-                TextButton(
-                  onPressed: () => setState(() => _editingProfile = true),
-                  child: const Text('编辑全文'),
-                ),
-              ],
+            TextButton(
+              onPressed: _editingProfile ? null : _beginFieldEdit,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                minimumSize: const Size(44, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('编辑'),
             ),
           ],
         ),
         if (_avatarPath != null)
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _clearAvatar, child: const Text('恢复为首字头像')),
+            child: TextButton(
+              onPressed: _clearAvatar,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('恢复为首字头像'),
+            ),
           ),
-        const SizedBox(height: AiSpace.s1),
+        const SizedBox(height: AiSpace.s2),
         SizedBox(
-          height: _photos.any((photo) => photo.note.isNotEmpty) ? 104 : 88,
+          height: _photos.any((photo) => photo.note.isNotEmpty) ? 92 : 72,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
@@ -2005,81 +2004,183 @@ class _PersonPageState extends State<PersonPage>
                             size: 72,
                           ),
                         ),
-                        if (photo.note.isNotEmpty)
+                        if (photo.note.isNotEmpty) ...[
+                          const SizedBox(height: 4),
                           SizedBox(
                             width: 72,
+                            height: 16,
                             child: Text(
                               photo.note,
-                              maxLines: 2,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
-                              style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted),
+                              style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted, height: 1),
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ),
                 ),
-              Material(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(AiRadius.card),
-                child: InkWell(
-                  onTap: _addAlbumPhoto,
+              Align(
+                alignment: Alignment.topCenter,
+                child: Material(
+                  color: scheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(AiRadius.card),
-                  child: const SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: Icon(Icons.add_photo_alternate_outlined),
+                  child: InkWell(
+                    onTap: _addAlbumPhoto,
+                    borderRadius: BorderRadius.circular(AiRadius.card),
+                    child: const SizedBox(
+                      width: 72,
+                      height: 72,
+                      child: Icon(Icons.add_photo_alternate_outlined),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: AiSpace.s2),
-        if (_facts.isNotEmpty)
+        if (_editingProfile ||
+            (_relation ?? '').isNotEmpty ||
+            (_location ?? '').isNotEmpty ||
+            (_role ?? '').isNotEmpty ||
+            _facts.isNotEmpty) ...[
+          const SizedBox(height: AiSpace.s2),
           _profileCard(
-            title: '更多资料',
+            title: '资料',
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final fact in _facts)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 88,
-                          child: Text(fact.key, style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted)),
-                        ),
-                        Expanded(child: Text(fact.value, style: theme.textTheme.bodyMedium)),
-                      ],
+                if (_editingProfile || (_relation ?? '').isNotEmpty)
+                  _profileField('关系', _relation ?? '', editor: _editRelation),
+                if (_editingProfile || (_location ?? '').isNotEmpty)
+                  _profileField('所在', _location ?? '', editor: _editLocation),
+                if (_editingProfile || (_role ?? '').isNotEmpty)
+                  _profileField('身份或工作', _role ?? '', editor: _editRole),
+                if (_editingProfile) _profileField('昵称', _nicknames.join('、'), editor: _editNick),
+                if (!_editingProfile)
+                  for (final fact in _facts) _profileField(fact.key, fact.value),
+                if (_editingProfile)
+                  for (final row in _editFacts ?? const <(TextEditingController, TextEditingController)>[])
+                    Padding(
+                      padding: const EdgeInsets.only(top: AiSpace.s2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _quietField(row.$1, hint: '名称'),
+                          const SizedBox(height: AiSpace.s1),
+                          _quietField(row.$2, hint: '内容'),
+                        ],
+                      ),
+                    ),
+                if (_editingProfile)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          final key = TextEditingController();
+                          final value = TextEditingController();
+                          _listenField(key);
+                          _listenField(value);
+                          _editFacts?.add((key, value));
+                        });
+                      },
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('添加一项'),
                     ),
                   ),
               ],
             ),
           ),
-        if (howMet != null && howMet.isNotEmpty) ...[
+        ],
+        if ((howMet != null && howMet.isNotEmpty) || _editingProfile) ...[
           const SizedBox(height: AiSpace.s2),
           _profileCard(
             title: '如何认识',
-            child: Text(howMet, style: theme.textTheme.bodyMedium?.copyWith(height: 1.5)),
+            child: _profileField('经过', howMet ?? '', editor: _editHowMet, maxLines: 4, hideLabel: true),
           ),
         ],
-        for (final section in parsed.sections) ...[
+        for (var i = 0; i < parsed.sections.length; i++) ...[
           const SizedBox(height: AiSpace.s2),
           _profileCard(
-            title: section.title,
-            child: Text(
-              profileSectionEmpty(section.body) ? '还没有' : section.body,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                height: 1.5,
-                color: profileSectionEmpty(section.body) ? tokens.muted : scheme.onSurface,
-              ),
+            title: parsed.sections[i].title,
+            child: _profileField(
+              parsed.sections[i].title,
+              parsed.sections[i].body,
+              editor: _editingProfile ? _editSections![i] : null,
+              maxLines: 6,
+              hideLabel: true,
             ),
           ),
         ],
+        if (_editingProfile) ...[
+          const SizedBox(height: AiSpace.s2),
+          Row(
+            children: [
+              TextButton(onPressed: _cancelProfileEdit, child: const Text('取消')),
+              const Spacer(),
+              if (_fieldsDirty)
+                FilledButton(
+                  onPressed: _saveFieldEdit,
+                  child: const Text('保存'),
+                ),
+            ],
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _profileField(
+    String label,
+    String value, {
+    TextEditingController? editor,
+    int maxLines = 1,
+    bool hideLabel = false,
+  }) {
+    final theme = Theme.of(context);
+    final tokens = AiTokens.of(context);
+    final empty = value.trim().isEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(top: AiSpace.s2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!hideLabel)
+            Text(label, style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted)),
+          if (!hideLabel) const SizedBox(height: AiSpace.s1),
+          editor == null
+              ? Text(
+                  empty ? '未填写' : value,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    height: 1.5,
+                    color: empty ? tokens.muted : null,
+                  ),
+                )
+              : _quietField(editor, maxLines: maxLines),
+        ],
+      ),
+    );
+  }
+
+  /// 编辑态输入：平时没有框，聚焦才出一条下划线。阅读态不要用这个。
+  Widget _quietField(TextEditingController controller, {String? hint, int maxLines = 1}) {
+    final scheme = Theme.of(context).colorScheme;
+    return TextField(
+      controller: controller,
+      maxLines: maxLines,
+      minLines: 1,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        contentPadding: const EdgeInsets.symmetric(vertical: 2),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: scheme.primary)),
+      ),
     );
   }
 
@@ -2105,74 +2206,7 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Widget _profilePane() {
-    if (!_editingProfile) {
-      return _profileReadView(parsePersonProfile(_profileEditor.text));
-    }
-    final showBar = _profileFocused || _profileDirty;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s1),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _profileEditor,
-              focusNode: _profileFocus,
-              maxLines: null,
-              expands: true,
-              textAlignVertical: TextAlignVertical.top,
-              keyboardType: TextInputType.multiline,
-              // 保留换行键：档案是分段的 markdown，回车要能换行。
-              // 收键盘有三个出口：点输入框外的空白、下面那行的「收起键盘」、保存后自动收。
-              onTapOutside: (_) => _profileFocus.unfocus(),
-              decoration: aiBorderlessInput(
-                hintText: '这个人的称呼、关系、在意的事。也可以由整理自动补。',
-              ),
-            ),
-          ),
-          // 这一行高度压到 36：以前常驻的「保存」一行带默认按钮内边距，
-          // 即使什么都不改也占掉近一行正文，和键盘之间还空出一段。
-          if (showBar)
-            SizedBox(
-              height: 36,
-              child: Row(
-                children: [
-                  // 没改动时只给「收起」，点了就是把键盘放下来，不写文件。
-                  if (!_profileDirty)
-                    TextButton(
-                      onPressed: _profileFocus.unfocus,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      child: const Text('收起键盘'),
-                    ),
-                  const Spacer(),
-                  if (_profileDirty) ...[
-                    TextButton(
-                      onPressed: _cancelProfileEdit,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      child: const Text('取消'),
-                    ),
-                    const SizedBox(width: 4),
-                    FilledButton(
-                      onPressed: () => _saveProfile(_profileEditor.text),
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                      ),
-                      child: const Text('保存'),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+    return _profileReadView(parsePersonProfile(_profile));
   }
 
   Widget _consultPane() {

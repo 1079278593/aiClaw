@@ -382,8 +382,7 @@ export function createPeopleFeature({ state, actions }) {
       <div class="people-profile-bar">
         <span class="people-profile-hint">身份与开放属性在「编辑资料」；长篇叙述在「编辑全文」。</span>
         <div class="people-profile-bar-actions">
-          <button type="button" id="people-profile-meta">编辑资料</button>
-          <button type="button" id="people-profile-full">编辑全文</button>
+          <button type="button" id="people-profile-meta">编辑</button>
         </div>
       </div>
       <div class="people-profile-head">

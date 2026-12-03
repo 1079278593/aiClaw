@@ -11,6 +11,7 @@ class _Api extends ApiClient {
   bool organizing = false;
   /// 档案被 PUT 了几次。用来断言「取消」不会偷偷写文件。
   int profilePuts = 0;
+  int patches = 0;
   /// 当前存的档案正文。PUT 之后要能读回去，否则保存完 `_load` 会把它冲掉。
   String profile = '档案';
   List<Map<String, Object?>> sessions = [
@@ -63,6 +64,10 @@ class _Api extends ApiClient {
       };
       sessions = [session, ...sessions];
       return {'session': session};
+    }
+    if (method == 'PATCH' && uri.path.contains('/api/people/')) {
+      patches += 1;
+      return const {};
     }
     if (method == 'PUT' && uri.path.endsWith('/api/documents/content')) {
       profilePuts += 1;
@@ -514,20 +519,15 @@ void main() {
 
     // 一进来什么都没改：不该有「保存」，这一行完全不占高度。
     expect(find.text('保存'), findsNothing);
-    expect(find.text('收起键盘'), findsNothing);
 
-    await tester.tap(find.text('编辑全文'));
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(TextField));
-    await tester.pumpAndSettle();
-    // 聚焦但没改，只给「收起键盘」，不给「保存」。否则一点就白写一遍文件。
-    expect(find.text('收起键盘'), findsOneWidget);
     expect(find.text('保存'), findsNothing);
-    expect(find.text('取消'), findsNothing);
+    expect(find.text('取消'), findsOneWidget);
 
-    await tester.tap(find.text('收起键盘'));
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(find.text('收起键盘'), findsNothing);
+    expect(find.text('取消'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -535,26 +535,22 @@ void main() {
     final api = _Api();
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
-    // 进入页面已经是档案页。先从阅读切到整篇编辑。
-    await tester.tap(find.text('编辑全文'));
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(TextField));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '档案\n加一行');
+    await tester.enterText(find.byType(TextField).first, '同事');
     await tester.pumpAndSettle();
 
     expect(find.text('取消'), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
 
-    // 取消回到已保存的内容，并且不发请求。
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('取消'), findsNothing);
     expect(find.text('保存'), findsNothing);
-    final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.controller?.text, '档案');
+    expect(find.byType(TextField), findsNothing);
     expect(api.profilePuts, 0);
+    expect(api.patches, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -563,18 +559,16 @@ void main() {
     final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
     // 进入页面已经是档案页。
-    await tester.tap(find.text('编辑全文'));
+    await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(TextField));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '档案\n加一行');
+    await tester.enterText(find.byType(TextField).first, '同事');
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
-    expect(api.profilePuts, 1);
+    expect(api.patches, 1);
     expect(find.text('保存'), findsNothing, reason: '存完这一行应该收起');
     expect(tester.takeException(), isNull);
   });
