@@ -14,6 +14,8 @@ class PersonAvatar extends StatelessWidget {
     this.bytes,
     this.size = 38,
     this.onTap,
+    this.onLongPress,
+    this.glyphPlaceholder = false,
   });
 
   final AppController controller;
@@ -22,6 +24,10 @@ class PersonAvatar extends StatelessWidget {
   final Uint8List? bytes;
   final double size;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  /// 档案头像空态用图标，不用名字首字。列表仍用首字。
+  final bool glyphPlaceholder;
 
   @override
   Widget build(BuildContext context) {
@@ -32,13 +38,26 @@ class PersonAvatar extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: _image(context, initial) ?? _initial(context, initial, scheme),
+        child: _image(context, initial) ??
+            (glyphPlaceholder ? _glyph(scheme) : _initial(context, initial, scheme)),
       ),
     );
-    if (onTap == null) return child;
+    if (onTap == null && onLongPress == null) return child;
     return Material(
       color: Colors.transparent,
-      child: InkWell(onTap: onTap, customBorder: const CircleBorder(), child: child),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        customBorder: const CircleBorder(),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _glyph(ColorScheme scheme) {
+    return ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: Icon(Icons.person_outline, size: size * 0.46, color: scheme.onSurfaceVariant),
     );
   }
 
@@ -70,7 +89,8 @@ class PersonAvatar extends StatelessWidget {
       uri.toString(),
       headers: controller.token.isEmpty ? null : {'Authorization': 'Bearer ${controller.token}'},
       fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) => _initial(context, initial, scheme),
+      errorBuilder: (context, error, stackTrace) =>
+          glyphPlaceholder ? _glyph(scheme) : _initial(context, initial, scheme),
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
         return ColoredBox(

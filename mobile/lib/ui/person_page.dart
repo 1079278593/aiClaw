@@ -13,6 +13,7 @@ import 'voice_input.dart';
 import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 import 'chat_page.dart';
+import 'image_crop_page.dart';
 import 'person_avatar.dart';
 import 'person_drawer.dart';
 
@@ -218,6 +219,7 @@ class _PersonPageState extends State<PersonPage>
   /// 抽屉要在 AppBar 的回调里打开，而 `State.context` 位于 Scaffold 之上，
   /// 拿不到它的 `ScaffoldState`，只能自己留一个 key。
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _mediaTick = ValueNotifier<int>(0);
 
   PersonDraft get _draft => widget.controller.draftForPerson(widget.personId);
 
@@ -257,6 +259,7 @@ class _PersonPageState extends State<PersonPage>
     _input.dispose();
     _profileEditor.dispose();
     _disposeFieldEditors();
+    _mediaTick.dispose();
     super.dispose();
   }
 
@@ -507,6 +510,7 @@ class _PersonPageState extends State<PersonPage>
         _hasMore = page['hasMore'] == true;
         _error = null;
       });
+      _mediaTick.value++;
       // 后台整理才刚开始：此刻摘要与当前判断都是旧的，过一会儿再拉一次。
       if (_organizing) _scheduleOrganizePoll();
       _publish();
@@ -980,10 +984,22 @@ class _PersonPageState extends State<PersonPage>
     return text.isEmpty || text == 'null' ? null : text;
   }
 
+  Future<Uint8List?> _pickAndCrop({required bool circular}) async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null || !mounted) return null;
+    final raw = await picked.readAsBytes();
+    if (!mounted) return null;
+    final cropped = await Navigator.of(context).push<CroppedImage>(
+      MaterialPageRoute(
+        builder: (_) => ImageCropPage(bytes: raw, circular: circular),
+      ),
+    );
+    return cropped?.bytes;
+  }
+
   Future<void> _pickAvatar() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2048);
-    if (picked == null || !mounted) return;
-    final bytes = await picked.readAsBytes();
+    final bytes = await _pickAndCrop(circular: true);
+    if (bytes == null || !mounted) return;
     try {
       final result = await widget.controller.api.postMultipartAllowError(
         apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/avatar'),
@@ -1007,6 +1023,12 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Future<void> _clearAvatar() async {
+    final ok = await confirmDestructive(
+      context,
+      title: '删除头像',
+      message: '会换成占位图。',
+    );
+    if (!ok || !mounted) return;
     try {
       await widget.controller.api.sendJson(
         'DELETE',
@@ -1020,9 +1042,8 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Future<void> _addAlbumPhoto() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2048);
-    if (picked == null || !mounted) return;
-    final bytes = await picked.readAsBytes();
+    final bytes = await _pickAndCrop(circular: false);
+    if (bytes == null || !mounted) return;
     try {
       final result = await widget.controller.api.postMultipartAllowError(
         apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos'),
@@ -1039,6 +1060,36 @@ class _PersonPageState extends State<PersonPage>
         }
         return;
       }
+      await _load();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+    }
+  }
+
+  Future<void> _replaceAlbumPhoto(PersonPhotoRef photo) async {
+    final bytes = await _pickAndCrop(circular: false);
+    if (bytes == null || !mounted) return;
+    try {
+      final result = await widget.controller.api.postMultipartAllowError(
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos'),
+        token: widget.controller.token,
+        fields: photo.note.isEmpty ? const {} : {'note': photo.note},
+        files: [(filename: 'photo.jpg', bytes: bytes, mime: 'image/jpeg')],
+        fileField: 'file',
+      );
+      if (result.statusCode >= 400) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${result.body['error'] ?? '替换失败'}')),
+          );
+        }
+        return;
+      }
+      await widget.controller.api.sendJson(
+        'DELETE',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/photos/${photo.id}'),
+        token: widget.controller.token,
+      );
       await _load();
     } on ApiException catch (error) {
       if (mounted) showApiError(context, error);
@@ -1921,130 +1972,37 @@ class _PersonPageState extends State<PersonPage>
   /// 档案正文有改动，或输入框聚焦时，底部才出现操作行：
   /// 聚焦时给「收起键盘」，有改动时给「取消 / 保存」。都没有时这一行不占高度。
   Widget _profileReadView(ParsedProfile parsed) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final tokens = AiTokens.of(context);
-    final shown = _name.isEmpty ? '未命名' : _name;
     final howMet = parsed.basics['如何认识'];
     return ListView(
       padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s3),
       children: [
         Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            PersonAvatar(
-              controller: widget.controller,
-              name: shown,
-              avatarPath: _avatarPath,
-              size: 56,
-              onTap: _pickAvatar,
-            ),
-            const SizedBox(width: AiSpace.s2),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(shown, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                  if (_nicknames.isNotEmpty || _shortNames.isNotEmpty)
-                    Text(
-                      [
-                        if (_nicknames.isNotEmpty) '又名 ${_nicknames.join('、')}',
-                        if (_shortNames.isNotEmpty) '简称 ${_shortNames.join('、')}',
-                      ].join(' · '),
-                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted),
-                    ),
-                ],
-              ),
-            ),
-            TextButton(
-              onPressed: _editingProfile ? null : _beginFieldEdit,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(44, 36),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text('编辑'),
-            ),
+            _profileAvatar(),
+            const Spacer(),
+            if (!_editingProfile)
+              TextButton(onPressed: _beginFieldEdit, child: const Text('编辑'))
+            else ...[
+              TextButton(onPressed: _cancelProfileEdit, child: const Text('取消')),
+              if (_fieldsDirty)
+                FilledButton(onPressed: _saveFieldEdit, child: const Text('保存')),
+            ],
           ],
         ),
-        if (_avatarPath != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: _clearAvatar,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text('恢复为首字头像'),
-            ),
-          ),
         const SizedBox(height: AiSpace.s2),
-        SizedBox(
-          height: _photos.any((photo) => photo.note.isNotEmpty) ? 92 : 72,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              for (final photo in _photos)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: GestureDetector(
-                    onLongPress: () => _manageAlbumPhoto(photo),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(AiRadius.card),
-                          child: PersonAvatar(
-                            controller: widget.controller,
-                            name: shown,
-                            avatarPath: photo.path,
-                            size: 72,
-                          ),
-                        ),
-                        if (photo.note.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          SizedBox(
-                            width: 72,
-                            height: 16,
-                            child: Text(
-                              photo.note,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted, height: 1),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.topCenter,
-                child: Material(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(AiRadius.card),
-                  child: InkWell(
-                    onTap: _addAlbumPhoto,
-                    borderRadius: BorderRadius.circular(AiRadius.card),
-                    child: const SizedBox(
-                      width: 72,
-                      height: 72,
-                      child: Icon(Icons.add_photo_alternate_outlined),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+        _albumRow(preview: true),
+        if (_photos.length > 3)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(onPressed: _openAlbum, child: Text('更多 ${_photos.length}')),
           ),
-        ),
         if (_editingProfile ||
             (_relation ?? '').isNotEmpty ||
             (_location ?? '').isNotEmpty ||
             (_role ?? '').isNotEmpty ||
+            _nicknames.isNotEmpty ||
+            _shortNames.isNotEmpty ||
             _facts.isNotEmpty) ...[
           const SizedBox(height: AiSpace.s2),
           _profileCard(
@@ -2058,7 +2016,12 @@ class _PersonPageState extends State<PersonPage>
                   _profileField('所在', _location ?? '', editor: _editLocation),
                 if (_editingProfile || (_role ?? '').isNotEmpty)
                   _profileField('身份或工作', _role ?? '', editor: _editRole),
-                if (_editingProfile) _profileField('昵称', _nicknames.join('、'), editor: _editNick),
+                if (_editingProfile || _nicknames.isNotEmpty)
+                  _profileField('昵称', _nicknames.join('、'), editor: _editingProfile ? _editNick : null),
+                if (_shortNames.isNotEmpty && !_editingProfile)
+                  _profileField('简称', _shortNames.join('、')),
+                if (_shortNames.isNotEmpty && !_editingProfile)
+                  _profileField('简称', _shortNames.join('、')),
                 if (!_editingProfile)
                   for (final fact in _facts) _profileField(fact.key, fact.value),
                 if (_editingProfile)
@@ -2115,21 +2078,145 @@ class _PersonPageState extends State<PersonPage>
             ),
           ),
         ],
-        if (_editingProfile) ...[
-          const SizedBox(height: AiSpace.s2),
-          Row(
-            children: [
-              TextButton(onPressed: _cancelProfileEdit, child: const Text('取消')),
-              const Spacer(),
-              if (_fieldsDirty)
-                FilledButton(
-                  onPressed: _saveFieldEdit,
-                  child: const Text('保存'),
-                ),
-            ],
+      ],
+    );
+  }
+
+  Widget _profileAvatar() {
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        PersonAvatar(
+          controller: widget.controller,
+          name: _name,
+          avatarPath: _avatarPath,
+          size: 72,
+          glyphPlaceholder: true,
+          onTap: _pickAvatar,
+          onLongPress: _avatarPath == null ? null : _clearAvatar,
+        ),
+        Positioned(
+          right: -2,
+          bottom: -2,
+          child: Material(
+            color: scheme.primary,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: _pickAvatar,
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: Icon(Icons.photo_camera_outlined, size: 16, color: scheme.onPrimary),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _albumRow({required bool preview}) {
+    final scheme = Theme.of(context).colorScheme;
+    final photos = preview ? _photos.take(3).toList() : _photos;
+    final slots = preview ? 3 : photos.length + 1;
+    return Row(
+      children: [
+        for (var i = 0; i < slots; i++) ...[
+          if (i > 0) const SizedBox(width: AiSpace.s1),
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: i < photos.length
+                  ? _albumTile(photos[i])
+                  : Material(
+                      color: scheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(AiRadius.card),
+                      child: InkWell(
+                        onTap: _addAlbumPhoto,
+                        borderRadius: BorderRadius.circular(AiRadius.card),
+                        child: Icon(Icons.add_photo_alternate_outlined, color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+            ),
           ),
         ],
       ],
+    );
+  }
+
+  Widget _albumTile(PersonPhotoRef photo) {
+    final uri = apiUri(widget.controller.baseUrl, '/api/image', {'path': photo.path});
+    return GestureDetector(
+      onTap: () => _replaceAlbumPhoto(photo),
+      onLongPress: () => _manageAlbumPhoto(photo),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AiRadius.card),
+        child: Image.network(
+          uri.toString(),
+          headers: widget.controller.token.isEmpty
+              ? null
+              : {'Authorization': 'Bearer ${widget.controller.token}'},
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          errorBuilder: (context, error, stackTrace) => ColoredBox(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAlbum() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ValueListenableBuilder<int>(
+          valueListenable: _mediaTick,
+          builder: (context, tick, _) => Scaffold(
+            key: ValueKey(tick),
+            appBar: AppBar(title: const Text('照片')),
+            body: ListView(
+              padding: const EdgeInsets.all(AiSpace.s2),
+              children: [
+                _profileAvatar(),
+                const SizedBox(height: AiSpace.s2),
+                _albumGrid(),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _albumGrid() {
+    final scheme = Theme.of(context).colorScheme;
+    final count = _photos.length + 1;
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: AiSpace.s1,
+        crossAxisSpacing: AiSpace.s1,
+      ),
+      itemCount: count,
+      itemBuilder: (context, index) {
+        if (index >= _photos.length) {
+          return Material(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AiRadius.card),
+            child: InkWell(
+              onTap: _addAlbumPhoto,
+              borderRadius: BorderRadius.circular(AiRadius.card),
+              child: Icon(Icons.add_photo_alternate_outlined, color: scheme.onSurfaceVariant),
+            ),
+          );
+        }
+        return _albumTile(_photos[index]);
+      },
     );
   }
 

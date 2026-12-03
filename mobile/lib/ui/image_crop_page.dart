@@ -78,10 +78,18 @@ _EncodedCrop _cropAndEncode(_CropRequest request) {
 /// 全屏裁剪页：拖动选区移动，四角缩放。
 /// 「不裁剪」返回传入的原始字节，「取消」返回 null。
 class ImageCropPage extends StatefulWidget {
-  const ImageCropPage({super.key, required this.bytes, this.mime = 'image/jpeg'});
+  const ImageCropPage({
+    super.key,
+    required this.bytes,
+    this.mime = 'image/jpeg',
+    this.circular = false,
+  });
 
   final Uint8List bytes;
   final String mime;
+
+  /// 头像：选区锁成正方形，遮罩画成圆，存下来仍是这块方形区域。
+  final bool circular;
 
   @override
   State<ImageCropPage> createState() => _ImageCropPageState();
@@ -128,14 +136,24 @@ class _ImageCropPageState extends State<ImageCropPage> {
     _displaySize = display;
     if (!_geometryReady) {
       _geometryReady = true;
-      final w = display.width * 0.88;
-      final h = display.height * 0.88;
-      _rect = Rect.fromLTWH(
-        (display.width - w) / 2,
-        (display.height - h) / 2,
-        w,
-        h,
-      );
+      if (widget.circular) {
+        final side = math.min(display.width, display.height) * 0.88;
+        _rect = Rect.fromLTWH(
+          (display.width - side) / 2,
+          (display.height - side) / 2,
+          side,
+          side,
+        );
+      } else {
+        final w = display.width * 0.88;
+        final h = display.height * 0.88;
+        _rect = Rect.fromLTWH(
+          (display.width - w) / 2,
+          (display.height - h) / 2,
+          w,
+          h,
+        );
+      }
       return;
     }
     // 窗口尺寸变了：按比例收缩到新范围里
@@ -179,6 +197,20 @@ class _ImageCropPageState extends State<ImageCropPage> {
       setState(() {
         _rect = Rect.fromLTWH(left, top, base.width, base.height);
       });
+      return;
+    }
+    if (widget.circular) {
+      final growX = corner.onLeft ? -delta.dx : delta.dx;
+      final growY = corner.onTop ? -delta.dy : delta.dy;
+      var side = math.max(min, math.max(base.width + growX, base.height + growY));
+      final maxSide = math.min(
+        corner.onLeft ? base.right : maxW - base.left,
+        corner.onTop ? base.bottom : maxH - base.top,
+      );
+      side = math.min(side, maxSide);
+      final left = corner.onLeft ? base.right - side : base.left;
+      final top = corner.onTop ? base.bottom - side : base.top;
+      setState(() => _rect = Rect.fromLTWH(left, top, side, side));
       return;
     }
     var left = base.left;
@@ -314,7 +346,7 @@ class _ImageCropPageState extends State<ImageCropPage> {
                                   Positioned.fill(
                                     child: IgnorePointer(
                                       child: CustomPaint(
-                                        painter: _CropPainter(_rect, size),
+                                        painter: _CropPainter(_rect, size, circular: widget.circular),
                                       ),
                                     ),
                                   ),
@@ -405,25 +437,30 @@ enum _Corner {
 }
 
 class _CropPainter extends CustomPainter {
-  _CropPainter(this.rect, this.overlaySize);
+  _CropPainter(this.rect, this.overlaySize, {this.circular = false});
 
   final Rect rect;
   final Size overlaySize;
+  final bool circular;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cut = Path()
-      ..addRect(Offset.zero & overlaySize)
-      ..addRect(rect)
-      ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(cut, Paint()..color = Colors.black54);
-    canvas.drawRect(
-      rect,
+    final hole = Path()..addRect(Offset.zero & overlaySize);
+    if (circular) {
+      hole.addOval(rect);
+    } else {
+      hole.addRect(rect);
+    }
+    hole.fillType = PathFillType.evenOdd;
+    canvas.drawPath(hole, Paint()..color = Colors.black54);
+    canvas.drawPath(
+      circular ? (Path()..addOval(rect)) : (Path()..addRect(rect)),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2
         ..color = Colors.white,
     );
+    if (circular) return;
     final grid = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1
@@ -438,5 +475,7 @@ class _CropPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CropPainter oldDelegate) =>
-      oldDelegate.rect != rect || oldDelegate.overlaySize != overlaySize;
+      oldDelegate.rect != rect ||
+      oldDelegate.overlaySize != overlaySize ||
+      oldDelegate.circular != circular;
 }
