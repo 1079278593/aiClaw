@@ -42,6 +42,8 @@ Future<void> _pump(WidgetTester tester, AppController controller) async {
 }
 
 /// 按住输入框中心不放，返回这手势句柄供调用方决定何时松手。
+///
+/// 空输入框上盖着「轻点输入，长按说话」那层提示，指针落点要打在那一层上。
 Future<TestGesture> _holdInput(WidgetTester tester, {Duration forDuration = kVoiceMinHold}) async {
   final gesture = await tester.startGesture(tester.getCenter(find.byType(TextField)));
   // 计时器要跨过阈值：判定发生在 `kVoiceMinHold` 之后。

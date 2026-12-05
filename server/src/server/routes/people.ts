@@ -9,12 +9,12 @@ import {
   deleteEntry,
   deletePerson,
   getPersonRecord,
-  lastEntryPreview,
   listPeople,
   pageEntries,
   patchEntry,
   personForClient,
   readEntries,
+  readLastEntryPreview,
   updatePersonMeta,
 } from "../../people/store.js";
 import {
@@ -48,9 +48,11 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
     if (url.pathname === "/api/people" && req.method === "GET") {
       const sort = url.searchParams.get("sort") === "name" ? "name" : "recent";
       const people = await listPeople();
+      // 预览取末尾一条：以前这里是 `readEntries` 整份读+逐行 parse，
+      // 120 人 × 200 条时这一项就比读档案本身更贵。
       const listed = await Promise.all(people.map(async (person) => ({
         ...personForClient(person),
-        preview: lastEntryPreview(await readEntries(person.id)),
+        preview: await readLastEntryPreview(person.id),
       })));
       listed.sort((a, b) => sort === "name"
         ? a.name.localeCompare(b.name, "zh-CN")
@@ -85,6 +87,9 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
         relation?: string;
         location?: string;
         role?: string;
+        birthday?: string;
+        contact?: string;
+        howMet?: string;
         facts?: Array<{ key?: string; value?: string }>;
       }>(req);
       const person = await updatePersonMeta(personMatch[1], {

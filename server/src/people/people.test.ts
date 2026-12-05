@@ -17,9 +17,11 @@ import {
   patchEntry,
   personIdFromCurrentPath,
   readEntries,
+  readLastEntryPreview,
   recordOrganizeOutcome,
   replaceCurrent,
   saveProfileDocument,
+  updatePersonMeta,
   updatePersonNames,
 } from "./store.js";
 import { setupTestDir } from "../test-utils.js";
@@ -88,6 +90,30 @@ describe("people", () => {
     await expect(createPerson("小宁", dir)).resolves.toMatchObject({ created: false, person: { id: person.id } });
   });
 
+  it("模型在档案里改基本信息时，meta 跟着变，且不会在下次同步被覆盖回去", async () => {
+    const dir = await setupTestDir("people-meta-sync");
+    const { person } = await createPerson("阿宁", dir);
+    const record = await getPersonRecord(person.id, dir);
+    // 模拟模型整理时整篇重写档案：改关系、填生日，并加一行自定义事实。
+    const edited = record.profile
+      .replace("- 关系：", "- 关系：大学同学")
+      .replace("- 生日：", "- 生日：3 月 2 日")
+      .replace("- 联系方式：", "- 联系方式：微信 aning\n- 猫：叫豆豆");
+    const saved = await saveProfileDocument(person.id, edited, dir);
+    expect(saved.relation).toBe("大学同学");
+    expect(saved.birthday).toBe("3 月 2 日");
+    expect(saved.contact).toBe("微信 aning");
+    expect(saved.facts).toEqual([{ key: "猫", value: "叫豆豆" }]);
+
+    // 之后有人只 PATCH 了所在：关系/生日不该被这次写回抹掉。
+    const patched = await updatePersonMeta(person.id, { location: "杭州" }, dir);
+    expect(patched.relation).toBe("大学同学");
+    expect(patched.birthday).toBe("3 月 2 日");
+    const reread = await getPersonRecord(person.id, dir);
+    expect(reread.profile).toContain("- 生日：3 月 2 日");
+    expect(reread.profile).toContain("- 猫：叫豆豆");
+  });
+
   it("13. 空 digest 追加是 no-op；25. 档案砍半被拒绝，summary 含「精简」时放行", async () => {
     const dir = await setupTestDir("people-guards");
     const { person } = await createPerson("阿宁", dir);
@@ -111,8 +137,8 @@ describe("people", () => {
 
     // 构造一个长档案（40 个条目），再砍到只有标题骨架。
     const longProfile = before.profile.replace(
-      "## 个人资料\n\n无",
-      `## 个人资料\n\n${Array.from({ length: 40 }, (_, i) => `- 事实${i}`).join("\n")}`,
+      "## 资料\n\n无",
+      `## 资料\n\n${Array.from({ length: 40 }, (_, i) => `- 事实${i}`).join("\n")}`,
     );
     await saveProfileDocument(person.id, longProfile, dir);
     const shrunk = longProfile.replace(/\n- 事实\d+/g, "");
@@ -137,6 +163,16 @@ describe("people", () => {
     const suffix = buildPersonContextSuffix({ id: "abc123", profile: "档案" });
     expect(suffix).toContain("摘要路径：people/abc123/digest.md");
     expect(suffix).not.toContain("不一定与当前对话直接相关");
+  });
+
+  it("人物事实只有档案一份，注入里不再重复一份结构化基本信息", () => {
+    const suffix = buildPersonContextSuffix({
+      id: "abc123",
+      profile: "## 基本信息\n- 称呼：阿宁\n- 生日：3 月 2 日\n\n## 资料\n\n只有一段叙述。",
+    });
+    // 档案里已经有那几行，不再另外拼一段「基本信息」——重复就是两份来源。
+    expect(suffix).toContain("- 生日：3 月 2 日");
+    expect(suffix).not.toContain("基本信息（结构化");
   });
 
   it("组织材料不带 YAML 版本头", async () => {
@@ -275,5 +311,37 @@ describe("people", () => {
     raw.organizeWindow = { day: "昨天" };
     await fs.writeFile(file, JSON.stringify(raw), "utf-8");
     expect((await getPersonRecord(person.id, dir)).person.organizeWindow).toBeUndefined();
+  });
+
+  it("列表预览只读文件尾部，结果与整份解析一致", async () => {
+    const dir = await setupTestDir("people-preview");
+    const { person } = await createPerson("阿宁", dir);
+
+    // 没有原文：预览是「空」，不抛。
+    expect(await readLastEntryPreview(person.id, dir)).toBe("空");
+
+    await appendEntry(person.id, { kind: "line", speaker: "them", text: "第一句" }, dir);
+    // 只有一行、没有换行符时，lastIndexOf("\n") === -1，切片要从 0 开始。
+    expect(await readLastEntryPreview(person.id, dir)).toBe("第一句");
+
+    await appendEntry(person.id, { kind: "line", speaker: "them", text: "最后一句" }, dir);
+    expect(await readLastEntryPreview(person.id, dir)).toBe("最后一句");
+
+    // 长文本按 80 字截断，和整份解析走同一个 lastEntryPreview。
+    const long = "长".repeat(120);
+    await appendEntry(person.id, { kind: "note", text: long }, dir);
+    const entries = await readEntries(person.id, dir);
+    expect(await readLastEntryPreview(person.id, dir)).toBe(
+      entries.at(-1)!.text.slice(0, 80),
+    );
+
+    // 多字节字符不能被尾部切片切坏：构造足够多的原文，让尾块从中间截断。
+    for (let i = 0; i < 200; i += 1) {
+      await appendEntry(person.id, { kind: "line", speaker: "me", text: `第${i}条：中文内容测试` }, dir);
+    }
+    const all = await readEntries(person.id, dir);
+    expect(await readLastEntryPreview(person.id, dir)).toBe(
+      all.at(-1)!.text.replace(/\s+/g, " ").trim().slice(0, 80),
+    );
   });
 });

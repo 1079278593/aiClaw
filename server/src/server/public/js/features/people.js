@@ -366,12 +366,23 @@ export function createPeopleFeature({ state, actions }) {
       </label>
     </div>`;
     const facts = (person.facts || []).filter((item) => item?.key && item?.value);
-    const factsCard = facts.length
-      ? `<section class="people-profile-card"><h3>更多资料</h3>${facts.map((fact) => `<div class="people-fact-row"><span>${escHtml(fact.key)}</span><p>${escHtml(fact.value)}</p></div>`).join("")}</section>`
-      : "";
     const howMet = parsed.basics["如何认识"];
-    const howMetCard = howMet
-      ? `<section class="people-profile-card"><h3>如何认识</h3><p class="people-profile-copy">${escHtml(howMet)}</p></section>`
+    // 基本信息：字段槽位 + 自定义 facts 合成一张卡。
+    // 以前拆成「身份」「更多资料」「如何认识」三块，读的人得自己拼；
+    // 现在它们本来就是同一段（模型读到的也是同一段），界面跟着合并。
+    const basicRows = [
+      ["关系", person.relation],
+      ["所在", person.location],
+      ["身份或工作", person.role],
+      ["生日", person.birthday],
+      ["联系方式", person.contact],
+      ["如何认识", howMet],
+      ...facts.map((fact) => [fact.key, fact.value]),
+    ].filter(([, value]) => String(value ?? "").trim());
+    const basicCard = basicRows.length
+      ? `<section class="people-profile-card"><h3>基本信息</h3>${basicRows
+          .map(([key, value]) => `<div class="people-fact-row"><span>${escHtml(key)}</span><p>${escHtml(value)}</p></div>`)
+          .join("")}</section>`
       : "";
     const sections = parsed.sections.map((section) => {
       const empty = profileSectionEmpty(section.body);
@@ -380,7 +391,7 @@ export function createPeopleFeature({ state, actions }) {
     }).join("");
     return `<div class="people-profile-read">
       <div class="people-profile-bar">
-        <span class="people-profile-hint">身份与开放属性在「编辑资料」；长篇叙述在「编辑全文」。</span>
+        <span class="people-profile-hint">同一份档案：字段在「编辑资料」，整段叙述在「编辑全文」。</span>
         <div class="people-profile-bar-actions">
           <button type="button" id="people-profile-meta">编辑</button>
         </div>
@@ -398,8 +409,7 @@ export function createPeopleFeature({ state, actions }) {
       </div>
       ${clearAvatar}
       ${album}
-      ${factsCard}
-      ${howMetCard}
+      ${basicCard}
       ${sections}
     </div>`;
   }
@@ -412,7 +422,7 @@ export function createPeopleFeature({ state, actions }) {
       : metaFactRowHtml("", "", 0);
     return `<form id="people-meta-form" class="people-meta-form">
       <div class="people-profile-bar">
-        <span class="people-profile-hint">保存后会同步档案里的「基本信息」，「如何认识」仍只在全文里改。</span>
+        <span class="people-profile-hint">改的就是档案里「## 基本信息」那几行，没有第二份要同步。</span>
         <div class="people-profile-bar-actions">
           <button type="button" id="people-meta-cancel">取消</button>
           <button type="submit" id="people-meta-save">保存</button>
@@ -421,9 +431,13 @@ export function createPeopleFeature({ state, actions }) {
       <label>关系<input id="people-meta-relation" value="${escHtml(person.relation || "")}"></label>
       <label>所在<input id="people-meta-location" value="${escHtml(person.location || "")}"></label>
       <label>身份或工作<input id="people-meta-role" value="${escHtml(person.role || "")}"></label>
+      <label>生日<input id="people-meta-birthday" placeholder="自由填写，例如 3 月 2 日" value="${escHtml(person.birthday || "")}"></label>
+      <label>联系方式<input id="people-meta-contact" placeholder="手机、微信、邮箱，或一句怎么找到他" value="${escHtml(person.contact || "")}"></label>
+      <label>如何认识<input id="people-meta-how" value="${escHtml((parsePersonProfile(detail?.profile || "").basics || {})["如何认识"] || "")}"></label>
       <label>昵称（、分隔）<input id="people-meta-nick" value="${escHtml((person.nicknames || []).join("、"))}"></label>
+      <label>简称（、分隔）<input id="people-meta-short" value="${escHtml((person.shortNames || []).join("、"))}"></label>
       <div class="people-meta-facts-head">
-        <span>开放属性</span>
+        <span>其他资料</span>
         <button type="button" id="people-meta-add-fact">添加一行</button>
       </div>
       <div id="people-meta-facts">${factRows}</div>
@@ -508,11 +522,17 @@ export function createPeopleFeature({ state, actions }) {
       if (key && value) facts.push({ key, value });
     });
     const nickRaw = document.getElementById("people-meta-nick")?.value ?? "";
+    const shortRaw = document.getElementById("people-meta-short")?.value ?? "";
+    const splitNames = (raw) => raw.split("、").map((part) => part.trim()).filter(Boolean);
     const body = {
       relation: document.getElementById("people-meta-relation")?.value?.trim() ?? "",
       location: document.getElementById("people-meta-location")?.value?.trim() ?? "",
       role: document.getElementById("people-meta-role")?.value?.trim() ?? "",
-      nicknames: nickRaw.split("、").map((part) => part.trim()).filter(Boolean),
+      birthday: document.getElementById("people-meta-birthday")?.value?.trim() ?? "",
+      contact: document.getElementById("people-meta-contact")?.value?.trim() ?? "",
+      howMet: document.getElementById("people-meta-how")?.value?.trim() ?? "",
+      nicknames: splitNames(nickRaw),
+      shortNames: splitNames(shortRaw),
       facts,
     };
     const { response, data } = await requestJson(`/api/people/${personId}`, jsonRequest("PATCH", body));

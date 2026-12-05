@@ -42,11 +42,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ChatPage(controller: controller, sessionId: 's1')));
     await tester.pump();
 
-    final bubbles = find.byWidgetPredicate((widget) =>
-        widget is Container &&
-        widget.decoration is BoxDecoration &&
-        (widget.decoration as BoxDecoration).borderRadius != null);
-    expect(bubbles, findsNothing, reason: '空消息不该被撑成一个气泡');
+    expect(_bubbles(), findsNothing, reason: '空消息不该被撑成一个气泡');
   });
 
   testWidgets('有正文的消息照旧画气泡', (tester) async {
@@ -61,10 +57,18 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ChatPage(controller: controller, sessionId: 's1')));
     await tester.pump();
 
-    final bubbles = find.byWidgetPredicate((widget) =>
-        widget is Container &&
-        widget.decoration is BoxDecoration &&
-        (widget.decoration as BoxDecoration).borderRadius != null);
-    expect(bubbles, findsOneWidget);
+    expect(_bubbles(), findsOneWidget);
   });
 }
+
+/// 消息列表里的气泡。
+///
+/// 必须限定在消息列表内：输入框区域也有圆角容器（「轻点输入，长按说话」
+/// 那一层），它的形状和气泡一样，全局找会把输入框算成第二个气泡。
+Finder _bubbles() => find.descendant(
+      of: find.byType(ListView),
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Container &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).borderRadius != null),
+    );

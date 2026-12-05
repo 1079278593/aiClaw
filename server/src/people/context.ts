@@ -16,7 +16,7 @@ export function buildPersonContextSuffix(options: {
   const lines = [
     "<系统提示>",
     `使用者是「我」。右侧「自己」是我，左侧是 id 为 ${options.id} 的人。称呼、昵称、简称见档案，身份以 id 为准。`,
-    "档案正文：",
+    "档案正文（这就是全部人物事实，「基本信息」与「资料」都在里面，没有第二份）：",
     profileBody,
   ];
   // 当前判断整篇注入：它回答「现在按什么判断来回复」，比档案更该先看到。
@@ -34,6 +34,7 @@ export function buildPersonContextSuffix(options: {
   lines.push(
     "只有用户明确要看原文或原话时，才分段读原文。",
     "要改摘要时，修改 digest.md。要改原文中的一句时，只替换 entries.jsonl 里那一句的 text，不要改 id、at 和顺序。",
+    "要改这个人的基本信息（关系、所在、生日、联系方式等）时，改档案里「## 基本信息」那一段的同名行；整理回复里带 <<<档案>>> 会整篇替换档案。",
   );
   const previewPath = options.previewPath?.trim();
   const selected = options.selectedPreviewText?.trim();

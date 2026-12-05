@@ -173,6 +173,9 @@ class _PersonPageState extends State<PersonPage>
   String? _relation;
   String? _location;
   String? _role;
+  /// 生日与联系方式：和关系、所在同一层，都是「基本信息」槽位。
+  String? _birthday;
+  String? _contact;
   var _facts = <PersonFactRow>[];
   String? _avatarPath;
   var _photos = <PersonPhotoRef>[];
@@ -192,7 +195,10 @@ class _PersonPageState extends State<PersonPage>
   TextEditingController? _editRelation;
   TextEditingController? _editLocation;
   TextEditingController? _editRole;
+  TextEditingController? _editBirthday;
+  TextEditingController? _editContact;
   TextEditingController? _editNick;
+  TextEditingController? _editShort;
   TextEditingController? _editHowMet;
   List<TextEditingController>? _editSections;
   List<(TextEditingController, TextEditingController)>? _editFacts;
@@ -234,6 +240,8 @@ class _PersonPageState extends State<PersonPage>
     _pane = widget.initialPane;
     _input.text = _draft.text;
     _input.addListener(_rememberDraft);
+    // 输入阶段会切换提示文案和「能不能长按说话」，焦点与文字变化都要重建。
+    _inputFocus.addListener(_onInputFocusChanged);
     _profileEditor.addListener(_onProfileChanged);
     _profileFocus.addListener(_onProfileFocusChanged);
     widget.controller.addListener(_onController);
@@ -252,6 +260,7 @@ class _PersonPageState extends State<PersonPage>
     _pulse.dispose();
     _soundLevel.dispose();
     _inputScroll.dispose();
+    _inputFocus.removeListener(_onInputFocusChanged);
     _inputFocus.dispose();
     _profileFocus.dispose();
     unawaited(_voice.dispose());
@@ -266,6 +275,13 @@ class _PersonPageState extends State<PersonPage>
   void _rememberDraft() {
     if (_transcribing) return;
     _draft.text = _input.text;
+    // 输入框「有没有字」决定两件事：提示层在不在、选择能力开不开。
+    // `_rememberDraft` 是这个输入框唯一常驻的文字监听，顺手在这里重建。
+    if (mounted) setState(() {});
+  }
+
+  void _onInputFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   /// 档案正文一变就重算「是否已改」。只有真的和已保存的不一样才亮出保存/取消。
@@ -285,7 +301,10 @@ class _PersonPageState extends State<PersonPage>
     _editRelation?.dispose();
     _editLocation?.dispose();
     _editRole?.dispose();
+    _editBirthday?.dispose();
+    _editContact?.dispose();
     _editNick?.dispose();
+    _editShort?.dispose();
     _editHowMet?.dispose();
     for (final controller in _editSections ?? const <TextEditingController>[]) {
       controller.dispose();
@@ -297,7 +316,10 @@ class _PersonPageState extends State<PersonPage>
     _editRelation = null;
     _editLocation = null;
     _editRole = null;
+    _editBirthday = null;
+    _editContact = null;
     _editNick = null;
+    _editShort = null;
     _editHowMet = null;
     _editSections = null;
     _editFacts = null;
@@ -315,13 +337,16 @@ class _PersonPageState extends State<PersonPage>
     _editRelation = TextEditingController(text: _relation ?? '');
     _editLocation = TextEditingController(text: _location ?? '');
     _editRole = TextEditingController(text: _role ?? '');
+    _editBirthday = TextEditingController(text: _birthday ?? '');
+    _editContact = TextEditingController(text: _contact ?? '');
     _editNick = TextEditingController(text: _nicknames.join('、'));
+    _editShort = TextEditingController(text: _shortNames.join('、'));
     _editHowMet = TextEditingController(text: parsed.basics['如何认识'] ?? '');
     _editSections = [for (final section in parsed.sections) TextEditingController(text: section.body)];
     _editFacts = [
       for (final fact in _facts) (TextEditingController(text: fact.key), TextEditingController(text: fact.value)),
     ];
-    for (final controller in [_editRelation!, _editLocation!, _editRole!, _editNick!, _editHowMet!, ..._editSections!]) {
+    for (final controller in [_editRelation!, _editLocation!, _editRole!, _editBirthday!, _editContact!, _editNick!, _editShort!, _editHowMet!, ..._editSections!]) {
       _listenField(controller);
     }
     for (final row in _editFacts!) {
@@ -337,7 +362,10 @@ class _PersonPageState extends State<PersonPage>
     if ((_editRelation?.text.trim() ?? '') != (_relation ?? '')) return true;
     if ((_editLocation?.text.trim() ?? '') != (_location ?? '')) return true;
     if ((_editRole?.text.trim() ?? '') != (_role ?? '')) return true;
+    if ((_editBirthday?.text.trim() ?? '') != (_birthday ?? '')) return true;
+    if ((_editContact?.text.trim() ?? '') != (_contact ?? '')) return true;
     if ((_editNick?.text.trim() ?? '') != _nicknames.join('、')) return true;
+    if ((_editShort?.text.trim() ?? '') != _shortNames.join('、')) return true;
     if ((_editHowMet?.text.trim() ?? '') != (parsed.basics['如何认识'] ?? '')) return true;
     final sections = parsed.sections;
     final editors = _editSections ?? const <TextEditingController>[];
@@ -353,6 +381,10 @@ class _PersonPageState extends State<PersonPage>
     return false;
   }
 
+  /// 把表单改动落回档案文本。
+  ///
+  /// 表单改的就是档案，所以这里只是让本地预览立刻一致，免得人改完看着还是旧值。
+  /// 服务端收到 PATCH 后重渲染同一段，两边写的是同一份文件、同一段。
   String _profileWithFieldEdits() {
     final parsed = parsePersonProfile(_profile);
     final how = _editHowMet?.text.trim() ?? '';
@@ -360,14 +392,25 @@ class _PersonPageState extends State<PersonPage>
     final basic = RegExp(r'(^##\s+基本信息\s*$)([\s\S]*?)(?=^## |\z)', multiLine: true);
     final match = basic.firstMatch(markdown);
     if (match != null) {
-      var block = match.group(0)!;
-      final line = RegExp(r'^-\s*如何认识[：:].*$', multiLine: true);
-      if (line.hasMatch(block)) {
-        block = block.replaceFirst(line, '- 如何认识：$how');
-      } else if (how.isNotEmpty) {
-        block = '${block.trimRight()}\n- 如何认识：$how\n';
+      final lines = <String>[
+        '## 基本信息',
+        '- 称呼：$_name',
+        '- 昵称：${_splitList(_editNick?.text)}',
+        '- 简称：${_splitList(_editShort?.text)}',
+        '- 关系：${_editRelation?.text.trim() ?? ''}',
+        '- 如何认识：$how',
+        '- 身份或工作：${_editRole?.text.trim() ?? ''}',
+        '- 所在：${_editLocation?.text.trim() ?? ''}',
+        '- 生日：${_editBirthday?.text.trim() ?? ''}',
+        '- 联系方式：${_editContact?.text.trim() ?? ''}',
+      ];
+      for (final row in _editFacts ?? const <(TextEditingController, TextEditingController)>[]) {
+        final key = row.$1.text.trim();
+        final value = row.$2.text.trim();
+        if (key.isEmpty || value.isEmpty) continue;
+        lines.add('- $key：$value');
       }
-      markdown = markdown.replaceRange(match.start, match.end, block);
+      markdown = markdown.replaceRange(match.start, match.end, '${lines.join('\n')}\n');
     }
     for (var i = 0; i < parsed.sections.length; i++) {
       final title = parsed.sections[i].title;
@@ -378,6 +421,14 @@ class _PersonPageState extends State<PersonPage>
       markdown = markdown.replaceRange(found.start, found.end, '## $title\n${body.trim()}\n');
     }
     return markdown;
+  }
+
+  static String _splitList(String? raw) {
+    if (raw == null) return '';
+    return [
+      for (final part in raw.split('、'))
+        if (part.trim().isNotEmpty) part.trim(),
+    ].join('、');
   }
 
   Future<void> _saveFieldEdit() async {
@@ -395,8 +446,16 @@ class _PersonPageState extends State<PersonPage>
           'relation': _editRelation?.text.trim() ?? '',
           'location': _editLocation?.text.trim() ?? '',
           'role': _editRole?.text.trim() ?? '',
+          'birthday': _editBirthday?.text.trim() ?? '',
+          'contact': _editContact?.text.trim() ?? '',
           'nicknames': [
             for (final part in (_editNick?.text ?? '').split('、'))
+              if (part.trim().isNotEmpty) part.trim(),
+          ],
+          // 简称以前只能改档案全文，表单里根本没有入口。它和昵称一样是
+          // 人物标签的一部分（`personLabels` 用它认人），必须在同一处能改。
+          'shortNames': [
+            for (final part in (_editShort?.text ?? '').split('、'))
               if (part.trim().isNotEmpty) part.trim(),
           ],
           'facts': facts,
@@ -484,6 +543,8 @@ class _PersonPageState extends State<PersonPage>
           _relation = _optionalString(person['relation']);
           _location = _optionalString(person['location']);
           _role = _optionalString(person['role']);
+          _birthday = _optionalString(person['birthday']);
+          _contact = _optionalString(person['contact']);
           _facts = PersonFactRow.fromJson(person['facts']);
           _avatarPath = _optionalString(person['avatarPath']);
           _photos = [
@@ -657,13 +718,20 @@ class _PersonPageState extends State<PersonPage>
 
   // ── 输入框长按说话 ────────────────────────────────────────
   //
-  // 和聊天页同一套触发通道（`VoiceHoldDetector`）：`TextField` 自带的长按
-  // 识别器会赢下手势竞技场，包一层 `GestureDetector` 在本机上是收不到回调的。
-  // 只是那一页长按是为了发给 AI，这一页长按是为了记一条原话。
+  // 和聊天页同一套两段式：键盘没起来（空、无焦点）时长按是说话、轻点是唤键盘；
+  // 键盘起来之后输入框回到普通输入框，光标可以拖动、可以改中间的字。
+  //
+  // 触发通道是 `VoiceHoldDetector`（`Listener` + 计时，不进竞技场）：
+  // `TextField` 自带的长按识别器会赢下手势竞技场，包一层 `GestureDetector`
+  // 在本机上是收不到回调的。这一页长按是为了记一条原话。
 
-  /// 输入框里有字时长按是选词，不抢。
+  /// 现在是否处在「长按说话」阶段：键盘没起、输入框空、没有在识别或保存。
   bool get _voiceAllowed =>
-      _input.text.isEmpty && !_listening && !_transcribing && !_saving;
+      !_inputFocus.hasFocus &&
+      _input.text.isEmpty &&
+      !_listening &&
+      !_transcribing &&
+      !_saving;
 
   void _onVoiceDown(Offset origin) {
     if (!_voiceAllowed) return;
@@ -1745,18 +1813,24 @@ class _PersonPageState extends State<PersonPage>
                     onHoldMove: (_) {},
                     onHoldEnd: _onVoiceUp,
                     onHoldCancel: _onVoiceCancel,
+                    onTap: () => _inputFocus.requestFocus(),
                     child: TextField(
                       controller: _input,
                       focusNode: _inputFocus,
                       scrollController: _inputScroll,
                       minLines: 1,
                       maxLines: 5,
-                      // 空输入框长按是说话，不该同时弹系统的放大镜 / 选择手柄。
-                      enableInteractiveSelection: !_voiceAllowed,
+                      // 有字时能拖光标、能改中间的字；空输入框关掉它，长按
+                      // 就不会弹放大镜压住录音浮层。两者之间的切换靠输入监听
+                      // 重建，不能只在首次构建时算一次。
+                      enableInteractiveSelection: _input.text.isNotEmpty,
                       // 三档不是「谁说的」三个并列选项：前两档是原话（标说话人），
-                      // 自述是我写下的经过/想法。提示语按档变化，说清这一条会存成什么。
+                      // 自述是我写下的经过/想法。提示语按档变化，说清这一条会存成什么；
+                      // 键盘没起来时先说清「轻点 / 长按」分别是什么。
                       decoration: InputDecoration(
-                        hintText: _draft.note ? '写下经过、想法或情境' : '记一句原话',
+                        hintText: _inputFocus.hasFocus
+                            ? (_draft.note ? '写下经过、想法或情境' : '记一句原话')
+                            : '轻点写字，长按说话',
                       ),
                     ),
                   ),
@@ -1976,32 +2050,50 @@ class _PersonPageState extends State<PersonPage>
           children: [
             _profileAvatar(),
             const Spacer(),
-            if (!_editingProfile)
-              TextButton(onPressed: _beginFieldEdit, child: const Text('编辑'))
-            else ...[
-              TextButton(onPressed: _cancelProfileEdit, child: const Text('取消')),
-              if (_fieldsDirty)
-                FilledButton(onPressed: _saveFieldEdit, child: const Text('保存')),
-            ],
+            if (_photos.length >= 3)
+              TextButton(onPressed: _openAlbum, child: Text('更多 ${_photos.length}')),
           ],
         ),
         const SizedBox(height: AiSpace.s2),
         _albumRow(preview: true),
-        if (_photos.length >= 3)
-          Align(
+        Padding(
+          padding: const EdgeInsets.only(top: AiSpace.s2, bottom: AiSpace.s1),
+          child: Align(
             alignment: Alignment.centerRight,
-            child: TextButton(onPressed: _openAlbum, child: Text('更多 ${_photos.length}')),
+            child: _editingProfile
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: _cancelProfileEdit,
+                        style: _profileActionStyle,
+                        child: const Text('取消'),
+                      ),
+                      if (_fieldsDirty)
+                        FilledButton(onPressed: _saveFieldEdit, child: const Text('保存')),
+                    ],
+                  )
+                : TextButton(
+                    onPressed: _beginFieldEdit,
+                    style: _profileActionStyle,
+                    child: const Text('编辑'),
+                  ),
           ),
+        ),
         if (_editingProfile ||
             (_relation ?? '').isNotEmpty ||
             (_location ?? '').isNotEmpty ||
             (_role ?? '').isNotEmpty ||
-            _nicknames.isNotEmpty ||
-            _shortNames.isNotEmpty ||
+            (_birthday ?? '').isNotEmpty ||
+            (_contact ?? '').isNotEmpty ||
+            (_nicknames.isNotEmpty) ||
+            (_shortNames.isNotEmpty) ||
             _facts.isNotEmpty) ...[
-          const SizedBox(height: AiSpace.s2),
           _profileCard(
-            title: '资料',
+            title: '基本信息',
+            // 「基本信息」和「资料」是同一份档案的两块，不是两份数据：
+            // 这里按字段改，改的是档案里 `## 基本信息` 那几行。
+            subtitle: '档案里的键值行。改这里就是改档案本身，没有副本要同步。',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2011,12 +2103,16 @@ class _PersonPageState extends State<PersonPage>
                   _profileField('所在', _location ?? '', editor: _editLocation),
                 if (_editingProfile || (_role ?? '').isNotEmpty)
                   _profileField('身份或工作', _role ?? '', editor: _editRole),
+                if (_editingProfile || (_birthday ?? '').isNotEmpty)
+                  _profileField('生日', _birthday ?? '', editor: _editBirthday),
+                if (_editingProfile || (_contact ?? '').isNotEmpty)
+                  _profileField('联系方式', _contact ?? '', editor: _editContact),
+                if (_editingProfile || (howMet != null && howMet.isNotEmpty))
+                  _profileField('如何认识', howMet ?? '', editor: _editHowMet, maxLines: 3),
                 if (_editingProfile || _nicknames.isNotEmpty)
                   _profileField('昵称', _nicknames.join('、'), editor: _editingProfile ? _editNick : null),
-                if (_shortNames.isNotEmpty && !_editingProfile)
-                  _profileField('简称', _shortNames.join('、')),
-                if (_shortNames.isNotEmpty && !_editingProfile)
-                  _profileField('简称', _shortNames.join('、')),
+                if (_editingProfile || _shortNames.isNotEmpty)
+                  _profileField('简称', _shortNames.join('、'), editor: _editingProfile ? _editShort : null),
                 if (!_editingProfile)
                   for (final fact in _facts) _profileField(fact.key, fact.value),
                 if (_editingProfile)
@@ -2054,16 +2150,16 @@ class _PersonPageState extends State<PersonPage>
           ),
         ],
         if ((howMet != null && howMet.isNotEmpty) || _editingProfile) ...[
-          const SizedBox(height: AiSpace.s2),
-          _profileCard(
-            title: '如何认识',
-            child: _profileField('经过', howMet ?? '', editor: _editHowMet, maxLines: 4, hideLabel: true),
-          ),
+          // 「如何认识」已经是基本信息里的一个槽位，不再单独成卡：两处都显示
+          // 同一句话，人会以为要改两遍。
         ],
         for (var i = 0; i < parsed.sections.length; i++) ...[
           const SizedBox(height: AiSpace.s2),
           _profileCard(
             title: parsed.sections[i].title,
+            subtitle: parsed.sections[i].title == '资料'
+                ? '同一份档案的另一半，写成一段话；整理时它会改写。'
+                : null,
             child: _profileField(
               parsed.sections[i].title,
               parsed.sections[i].body,
@@ -2076,6 +2172,13 @@ class _PersonPageState extends State<PersonPage>
       ],
     );
   }
+
+  ButtonStyle get _profileActionStyle => TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: Size.zero,
+      );
 
   Widget _profileAvatar() {
     final scheme = Theme.of(context).colorScheme;
@@ -2273,9 +2376,10 @@ class _PersonPageState extends State<PersonPage>
     );
   }
 
-  Widget _profileCard({required String title, required Widget child}) {
+  Widget _profileCard({required String title, String? subtitle, required Widget child}) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final tokens = AiTokens.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AiSpace.s2),
@@ -2287,6 +2391,10 @@ class _PersonPageState extends State<PersonPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted, height: 1.4)),
+          ],
           const SizedBox(height: AiSpace.s1),
           child,
         ],

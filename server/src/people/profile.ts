@@ -1,6 +1,35 @@
-export const PROFILE_HEADINGS = ["## 基本信息", "## 个人资料", "## 近况", "## 和我之间", "## 我的判断", "## 待核"] as const;
+export const PROFILE_HEADINGS = ["## 基本信息", "## 资料", "## 近况", "## 和我之间", "## 我的判断", "## 待核"] as const;
 
-export const BASIC_ITEMS = ["称呼", "昵称", "简称", "关系", "如何认识", "身份或工作", "所在"] as const;
+/**
+ * 旧版把这一栏叫「个人资料」。新名字与人物页上的「资料」卡一致，
+ * 也避免和「基本信息」只差两个字、读起来像同一块内容的两种画法。
+ * 读旧文件时按别名认，写盘一律写新名。
+ */
+export const LEGACY_PROFILE_HEADINGS: Record<string, string> = {
+  "## 个人资料": "## 资料",
+};
+
+/**
+ * 基本信息的固定槽位。
+ *
+ * 这里只放「一定能填一个值」的维度；填不进去的分类（猫的名字、忌口）走
+ * `facts`，同样是这一段里的 `- 名称：内容` 行，只是 key 由人自己起。
+ * 两者合起来才是完整的「基本信息」，模型和人读写的是同一份。
+ */
+export const BASIC_ITEMS = [
+  "称呼",
+  "昵称",
+  "简称",
+  "关系",
+  "如何认识",
+  "身份或工作",
+  "所在",
+  "生日",
+  "联系方式",
+] as const;
+
+/** 由 `meta.json` 的类型字段渲染；其余 key 落到 `facts`。 */
+export const IDENTITY_ITEMS = ["关系", "如何认识", "身份或工作", "所在", "生日", "联系方式"] as const;
 
 export const EMPTY_PROFILE = `---
 schemaVersion: 1
@@ -14,8 +43,10 @@ schemaVersion: 1
 - 如何认识：
 - 身份或工作：
 - 所在：
+- 生日：
+- 联系方式：
 
-## 个人资料
+## 资料
 
 无
 
@@ -97,7 +128,12 @@ export function stripVersionHeaderNoise(markdown: string): string {
 }
 
 export function profileHeadingsComplete(markdown: string): boolean {
-  if (!PROFILE_HEADINGS.every((heading) => markdown.includes(heading))) return false;
+  // 旧档案里这一栏还叫「个人资料」：读旧文件时按别名认，但新写入一律用新名。
+  const normalized = Object.entries(LEGACY_PROFILE_HEADINGS).reduce(
+    (text, [from, to]) => text.split(from).join(to),
+    markdown,
+  );
+  if (!PROFILE_HEADINGS.every((heading) => normalized.includes(heading))) return false;
   return BASIC_ITEMS.every((item) => new RegExp(`^- ${item}：`, "m").test(markdown));
 }
 

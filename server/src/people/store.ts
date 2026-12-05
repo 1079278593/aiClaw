@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
@@ -8,11 +8,11 @@ import {
   EMPTY_CURRENT,
   EMPTY_DIGEST,
   EMPTY_PROFILE,
+  LEGACY_PROFILE_HEADINGS,
   currentBody,
   namesFromProfile,
   profileHeadingsComplete,
   profileWithName,
-  replaceUneditedName,
   shrinksByHalf,
   stripVersionHeaderNoise,
   summaryAllowsCondense,
@@ -56,6 +56,13 @@ export type PersonPhoto = {
   note?: string;
 };
 
+/**
+ * 一个人的人物卡。
+ *
+ * **字段来源只有一处：`meta.json` 里的这些值全部是从 `profile.md` 解析出来的视图。**
+ * 它们不落盘，也不再和 `meta.json` 同步——见文件末尾 `personFile` 的说明。
+ * 唯一例外是 `name` 的空档案兜底：新建时 profile.md 还没写名字的话，读 meta 的旧值。
+ */
 export type Person = {
   id: string;
   name: string;
@@ -63,17 +70,23 @@ export type Person = {
   shortNames: string[];
   createdAt: string;
   updatedAt: string;
-  /** 关系标签，身份层字段，以 meta 为准。 */
+  /** 关系。来源：档案「## 基本信息」的 `- 关系：`。 */
   relation?: string;
-  /** 所在。 */
+  /** 所在。同上。 */
   location?: string;
-  /** 身份或工作。 */
+  /** 身份或工作。同上。 */
   role?: string;
-  /** `media/` 内头像文件名，通常为 `avatar.jpg`。 */
-  avatar?: string;
-  /** 开放属性列表（生日、忌口等）。 */
+  /** 生日。自由文本，不强制日期格式（有人只记得月和日）。 */
+  birthday?: string;
+  /** 联系方式。自由文本，可能是手机、微信、邮箱，或一句「只在群里找他」。 */
+  contact?: string;
+  /** 怎么认识的。同上。 */
+  howMet?: string;
+  /** 自定义事实行（`- 猫：叫豆豆`），来源同档案里那一段。 */
   facts?: PersonFact[];
-  /** 资料相册，文件在 `media/`。 */
+  /** `media/` 内头像文件名，通常为 `avatar.jpg`。**这一项确实只在 meta 里**：它不是人物事实，是文件引用。 */
+  avatar?: string;
+  /** 资料相册，文件在 `media/`。同样只在 meta。 */
   photos?: PersonPhoto[];
   organizedAt?: string;
   lastOrganize?: OrganizeOutcome;
@@ -176,20 +189,23 @@ function readPhotos(raw: unknown): PersonPhoto[] {
   return out;
 }
 
+/**
+ * 写 `meta.json`。
+ *
+ * 这里**只写档案之外的东西**：id、时间戳、头像、相册、整理游标。
+ * 称呼、昵称、关系、生日这些是人物事实，唯一真相在 `profile.md`——
+ * 往这里再存一份就是第二个真相，必然要和档案打架。
+ *
+ * （旧版本确实存过，读的时候还会被档案覆盖。新写入不再产生这些字段，
+ * 旧文件里残留的也不会被读，见 `readPerson`。）
+ */
 function personFile(person: Person): string {
   const data: Record<string, unknown> = {
     id: person.id,
-    name: person.name,
-    nicknames: person.nicknames,
-    shortNames: person.shortNames,
     createdAt: person.createdAt,
     updatedAt: person.updatedAt,
   };
-  if (cleanOptional(person.relation)) data.relation = person.relation!.trim();
-  if (cleanOptional(person.location)) data.location = person.location!.trim();
-  if (cleanOptional(person.role)) data.role = person.role!.trim();
   if (cleanOptional(person.avatar)) data.avatar = person.avatar!.trim();
-  if (person.facts?.length) data.facts = person.facts;
   if (person.photos?.length) data.photos = person.photos;
   if (person.organizedAt) data.organizedAt = person.organizedAt;
   if (person.lastOrganize) data.lastOrganize = person.lastOrganize;
@@ -217,63 +233,81 @@ function readWindow(raw: unknown): OrganizeWindow | undefined {
   return { day };
 }
 
+/**
+ * 读一个人。
+ *
+ * 人物事实（称呼、昵称、关系、生日、facts……）**只从 `profile.md` 解析**，
+ * `meta.json` 只贡献档案之外的东西（头像、相册、整理游标、时间戳）。
+ *
+ * 旧库里 meta 也存过这些字段，这里不再读它们：读两处就等于两个真相，
+ * 迟早出现「档案写的是 A、界面显示的是 B」。旧字段在下次写 meta 时自然消失，
+ * 不需要迁移代码。
+ */
 export async function readPerson(id: string, userDataDir?: string): Promise<Person> {
+  const dir = personDir(id, userDataDir);
+  let raw: {
+    id?: string;
+    createdAt?: string;
+    updatedAt?: string;
+    avatar?: unknown;
+    photos?: unknown;
+    organizedAt?: string;
+    lastOrganize?: unknown;
+    organizeWindow?: unknown;
+  };
   try {
-    const raw = JSON.parse(await readFile(path.join(personDir(id, userDataDir), "meta.json"), "utf-8")) as Person & {
-      lastOrganize?: unknown;
-      facts?: unknown;
-      photos?: unknown;
-    };
-    const lastOrganize = readOutcome(raw.lastOrganize);
-    const organizeWindow = readWindow(raw.organizeWindow);
-    const { identityFromProfileMarkdown, namesFromProfileMarkdown, normalizeFacts } = await import(
-      "./profile-meta.js"
-    );
-    let person: Person = {
-      id: raw.id,
-      name: raw.name ?? "",
-      nicknames: Array.isArray(raw.nicknames) ? raw.nicknames : [],
-      shortNames: Array.isArray(raw.shortNames) ? raw.shortNames : [],
-      createdAt: raw.createdAt,
-      updatedAt: raw.updatedAt,
-      ...(cleanOptional(raw.relation) ? { relation: raw.relation!.trim() } : {}),
-      ...(cleanOptional(raw.location) ? { location: raw.location!.trim() } : {}),
-      ...(cleanOptional(raw.role) ? { role: raw.role!.trim() } : {}),
-      ...(cleanOptional(raw.avatar) ? { avatar: raw.avatar!.trim() } : {}),
-      facts: normalizeFacts(raw.facts),
-      photos: readPhotos(raw.photos),
-      ...(raw.organizedAt ? { organizedAt: raw.organizedAt } : {}),
-      ...(lastOrganize ? { lastOrganize } : {}),
-      ...(organizeWindow ? { organizeWindow } : {}),
-    };
-    // 旧库：身份还在 profile 里，读一次迁进 meta（只在缺字段时补）。
-    const needsIdentity =
-      !person.relation && !person.location && !person.role;
-    if (needsIdentity) {
-      try {
-        const profile = await readFile(path.join(personDir(id, userDataDir), "profile.md"), "utf-8");
-        const fromProfile = identityFromProfileMarkdown(profile);
-        person = {
-          ...person,
-          ...(fromProfile.relation ? { relation: fromProfile.relation } : {}),
-          ...(fromProfile.location ? { location: fromProfile.location } : {}),
-          ...(fromProfile.role ? { role: fromProfile.role } : {}),
-        };
-        const names = namesFromProfileMarkdown(profile);
-        if (names.name && !person.name) person = { ...person, name: names.name };
-      } catch {
-        // 无档案时跳过
-      }
-    }
-    return person;
+    raw = JSON.parse(await readFile(path.join(dir, "meta.json"), "utf-8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new PeopleError("文件不存在或已被删除", 404);
     throw error;
   }
+  const lastOrganize = readOutcome(raw.lastOrganize);
+  const organizeWindow = readWindow(raw.organizeWindow);
+
+  // 档案是唯一真相。读不到（刚建一半、被删）时退回空档案，界面显示「未命名」。
+  let markdown = "";
+  try {
+    markdown = await readFile(path.join(dir, "profile.md"), "utf-8");
+  } catch {
+    // 没有档案：下面的解析会给出空值，调用方按「未填写」渲染。
+  }
+  const { identityFromProfileMarkdown, factsFromBasicSection, namesFromProfileMarkdown } = await import(
+    "./profile-meta.js"
+  );
+  const names = namesFromProfileMarkdown(markdown);
+  const identity = identityFromProfileMarkdown(markdown);
+  const facts = factsFromBasicSection(markdown);
+
+  return {
+    id: raw.id ?? id,
+    name: names.name,
+    nicknames: names.nicknames,
+    shortNames: names.shortNames,
+    createdAt: raw.createdAt ?? "",
+    updatedAt: raw.updatedAt ?? "",
+    ...identity,
+    ...(cleanOptional(raw.avatar as string) ? { avatar: (raw.avatar as string).trim() } : {}),
+    facts,
+    photos: readPhotos(raw.photos),
+    ...(raw.organizedAt ? { organizedAt: raw.organizedAt } : {}),
+    ...(lastOrganize ? { lastOrganize } : {}),
+    ...(organizeWindow ? { organizeWindow } : {}),
+  };
 }
 
 export async function savePerson(person: Person, userDataDir?: string): Promise<void> {
   await writeAtomic(path.join(personDir(person.id, userDataDir), "meta.json"), personFile(person));
+}
+
+/**
+ * 只更新 `updatedAt`。
+ *
+ * `meta.json` 现在不存人物事实，所以「改了资料」这件事本身在 meta 里没有痕迹；
+ * 但列表排序、缓存失效还要看这个时间，所以改完档案补一下时间戳。
+ */
+export async function touchPerson(id: string, userDataDir?: string): Promise<void> {
+  const person = await readPerson(id, userDataDir);
+  await savePerson({ ...person, updatedAt: new Date().toISOString() }, userDataDir);
 }
 
 /**
@@ -319,37 +353,6 @@ async function assertNamesFree(labels: string[], selfId: string | undefined, use
   }
 }
 
-/**
- * 修复旧版本留下的脏名字。
- *
- * 旧版 `profileField` 用 `\s*` 解析，空字段会跨行把下一行当成自己的值，
- * 于是 `meta.json` 里写进了 `"- 简称："` 这类幽灵名字。它会让
- * `assertNamesFree` 在保存任何档案时误报「已经有这个人」。
- *
- * 以 `profile.md` 为准修正（它是人在界面上编辑的那份），而不是相信 meta。
- * 只在真的不一致时写盘，且只动名字三个字段：游标（organizedAt 等）由
- * `personFile` 原样带出去，不会丢。
- */
-async function healNames(id: string, person: Person, userDataDir?: string): Promise<Person> {
-  let markdown: string;
-  try {
-    markdown = await readFile(path.join(personDir(id, userDataDir), "profile.md"), "utf-8");
-  } catch {
-    // 没有档案（刚建一半）时没有可信来源，保持原样。
-    return person;
-  }
-  const names = namesFromProfile(markdown);
-  if (!names.name) return person;
-  const same =
-    names.name === person.name &&
-    names.nicknames.join("\u0000") === person.nicknames.join("\u0000") &&
-    names.shortNames.join("\u0000") === person.shortNames.join("\u0000");
-  if (same) return person;
-  const next: Person = { ...person, ...names };
-  await savePerson(next, userDataDir).catch(() => undefined);
-  return next;
-}
-
 export async function listPeople(userDataDir?: string): Promise<Person[]> {
   let names: string[] = [];
   try {
@@ -358,15 +361,20 @@ export async function listPeople(userDataDir?: string): Promise<Person[]> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  const people: Person[] = [];
-  for (const name of names) {
-    try {
-      people.push(await healNames(name, await readPerson(name, userDataDir), userDataDir));
-    } catch (error) {
-      if (!(error instanceof PeopleError)) throw error;
-    }
-  }
-  return people;
+  // 并发读，不要 for + await 串行：读每人是两次独立的小文件 IO，
+  // 串行时 120 人就是 240 次排队往返，并发后由文件系统自己调度。
+  const people = await Promise.all(
+    names.map(async (name) => {
+      try {
+        return await readPerson(name, userDataDir);
+      } catch (error) {
+        // 单个人坏掉（目录残留、meta 损坏）不该让整张列表 500。
+        if (!(error instanceof PeopleError)) throw error;
+        return undefined;
+      }
+    }),
+  );
+  return people.filter((person): person is Person => person !== undefined);
 }
 
 export async function findPersonByLabel(label: string, userDataDir?: string): Promise<Person | undefined> {
@@ -397,21 +405,29 @@ export async function createPerson(name: string, userDataDir?: string): Promise<
   await writeAtomic(path.join(dir, "digest.md"), EMPTY_DIGEST);
   await writeAtomic(path.join(dir, "current.md"), EMPTY_CURRENT);
   await writeAtomic(path.join(dir, "entries.jsonl"), "");
-  const { syncProfileBasics } = await import("./profile-meta.js");
-  await syncProfileBasics(person.id, person, userDataDir);
   return { person, created: true };
 }
 
 export async function getPersonRecord(id: string, userDataDir?: string): Promise<{ person: Person; profile: string; digest: string; current: string }> {
   const person = await readPerson(id, userDataDir);
   const dir = personDir(id, userDataDir);
-  const [profile, digest, current] = await Promise.all([
+  const [rawProfile, digest, current] = await Promise.all([
     readFile(path.join(dir, "profile.md"), "utf-8"),
     readFile(path.join(dir, "digest.md"), "utf-8"),
     // 阶段 4 之前建的目录没有 current.md，缺失按空判断处理，不让人打不开。
     readFile(path.join(dir, "current.md"), "utf-8").catch(() => ""),
   ]);
+  // 旧档案的栏目名是「个人资料」：下发前统一成「资料」，两个端读到的标题才一致。
+  const profile = normalizeLegacyHeadings(rawProfile);
   return { person, profile, digest, current };
+}
+
+/** 只改标题行，不动正文。旧数据不必重写盘，读到就是新名字。 */
+export function normalizeLegacyHeadings(markdown: string): string {
+  return Object.entries(LEGACY_PROFILE_HEADINGS).reduce(
+    (text, [from, to]) => text.split(from).join(to),
+    markdown,
+  );
 }
 
 export type PersonMetaPatch = {
@@ -421,11 +437,21 @@ export type PersonMetaPatch = {
   relation?: string;
   location?: string;
   role?: string;
+  birthday?: string;
+  contact?: string;
+  howMet?: string;
   facts?: PersonFact[];
 };
 
+/**
+ * 改一个人的基本信息。
+ *
+ * 只做一件事：把档案「## 基本信息」那一段按 patch 重渲染。以前这里是
+ * 「写 meta + 再同步回档案」两步，两步之间任何遗漏都会留下两份不一致的数据；
+ * 现在档案就是唯一真相，改档案即改事实。
+ */
 export async function updatePersonMeta(id: string, patch: PersonMetaPatch, userDataDir?: string): Promise<Person> {
-  const { normalizeFacts, syncProfileBasics } = await import("./profile-meta.js");
+  const { normalizeFacts, updateBasicSection } = await import("./profile-meta.js");
   const person = await readPerson(id, userDataDir);
   const next: Person = {
     ...person,
@@ -435,17 +461,16 @@ export async function updatePersonMeta(id: string, patch: PersonMetaPatch, userD
     relation: patch.relation !== undefined ? cleanOptional(patch.relation) : person.relation,
     location: patch.location !== undefined ? cleanOptional(patch.location) : person.location,
     role: patch.role !== undefined ? cleanOptional(patch.role) : person.role,
+    birthday: patch.birthday !== undefined ? cleanOptional(patch.birthday) : person.birthday,
+    contact: patch.contact !== undefined ? cleanOptional(patch.contact) : person.contact,
+    howMet: patch.howMet !== undefined ? cleanOptional(patch.howMet) : person.howMet,
     facts: patch.facts !== undefined ? normalizeFacts(patch.facts) : person.facts,
   };
   if (!next.name) throw new PeopleError("称呼不能为空", 400);
   await assertNamesFree(personLabels(next), id, userDataDir);
-  if (next.name !== person.name) {
-    const profilePath = path.join(personDir(id, userDataDir), "profile.md");
-    const profile = await readFile(profilePath, "utf-8");
-    await writeAtomic(profilePath, replaceUneditedName(profile, person.name, next.name));
-  }
-  await savePerson(next, userDataDir);
-  await syncProfileBasics(id, next, userDataDir);
+  // 写档案：称呼改名要连带正文里旧名字的出现，其余槽位整段重渲染。
+  await updateBasicSection(id, person, next, userDataDir);
+  await touchPerson(id, userDataDir);
   return next;
 }
 
@@ -478,6 +503,41 @@ export async function readEntries(id: string, userDataDir?: string): Promise<Per
     entries.push(JSON.parse(line) as PersonEntry);
   }
   return entries;
+}
+
+/**
+ * 只取最后一条原文，供列表预览。
+ *
+ * 列表只要一句话，`readEntries` 却会把整份 JSONL 读完再逐行 parse：
+ * 每人几百条时，N 个人就是几万次 JSON.parse，全部为了取最后一行。
+ * 这里从文件尾部倒着找最后一个完整行，开销只和最后一行的长度有关。
+ *
+ * 不做 `readPerson` 存在性校验：调用方（列表路由）已经拿到了 person，
+ * 再读一次档案纯属重复。
+ */
+export async function readLastEntryPreview(id: string, userDataDir?: string): Promise<string> {
+  const file = path.join(personDir(id, userDataDir), "entries.jsonl");
+  let handle;
+  try {
+    handle = await open(file, "r");
+    const { size } = await handle.stat();
+    if (size === 0) return "空";
+    // 从尾部读 4KB 足够找到最后一行；单条原文超过 4KB 时按这 4KB 的内容截断也能给出预览。
+    const length = Math.min(4096, size);
+    const buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, size - length);
+    const text = buffer.toString("utf-8").replace(/\n+$/, "");
+    const line = text.slice(text.lastIndexOf("\n") + 1);
+    if (!line.trim()) return "空";
+    const entry = JSON.parse(line) as PersonEntry;
+    return lastEntryPreview([entry]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "空";
+    // 尾块切在多字节字符中间时 JSON.parse 会抛：此时退回完整读，保证列表不出空预览。
+    return lastEntryPreview(await readEntries(id, userDataDir));
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
 }
 
 export function pageEntries(entries: PersonEntry[], before: string | undefined, limit: number): { entries: PersonEntry[]; hasMore: boolean } {
@@ -578,11 +638,17 @@ export async function saveProfileDocument(
     }
   }
   await writeAtomic(file, markdown.endsWith("\n") ? markdown : `${markdown}\n`);
-  const next = { ...person, name: names.name, nicknames: names.nicknames, shortNames: names.shortNames };
-  await savePerson(next, userDataDir);
-  const { syncProfileBasics } = await import("./profile-meta.js");
-  await syncProfileBasics(id, next, userDataDir);
-  return next;
+  // 这里不再回写 meta：档案就是唯一真相，写进去的内容本身就是全部事实。
+  // 以前要把「基本信息」解析回 meta 再同步一遍，是为了追平两份数据；
+  // 现在读的时候直接从这份档案解析，没有第二个副本要维护。
+  const { identityFromProfileMarkdown, factsFromBasicSection } = await import("./profile-meta.js");
+  await touchPerson(id, userDataDir);
+  return {
+    ...person,
+    ...names,
+    ...identityFromProfileMarkdown(markdown),
+    facts: factsFromBasicSection(markdown),
+  };
 }
 
 export function personIdFromProfilePath(inputPath: string): string | undefined {

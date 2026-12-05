@@ -107,6 +107,7 @@ class VoiceHoldDetector extends StatefulWidget {
     required this.onHoldMove,
     required this.onHoldEnd,
     required this.onHoldCancel,
+    this.onTap,
     this.holdDelay = kVoiceMinHold,
   });
 
@@ -128,6 +129,14 @@ class VoiceHoldDetector extends StatefulWidget {
   /// 指针被系统取消，或判定前就滑开了。
   final VoidCallback onHoldCancel;
 
+  /// 没到长按就抬起：这是一次轻点。
+  ///
+  /// 有了它，「轻点输入 / 长按说话」就只需要一处指针处理：轻点交给调用方
+  /// 去唤键盘（或唤起键盘所在的阶段），长按走录音。用 `GestureDetector` 的
+  /// `onTap` 做不到这件事——它在长按之后抬手也会触发 tap，等于录完音又
+  /// 弹一次键盘。
+  final VoidCallback? onTap;
+
   final Duration holdDelay;
 
   @override
@@ -141,6 +150,9 @@ class _VoiceHoldDetectorState extends State<VoiceHoldDetector> {
   /// 长按已经判定通过，这次按下进入说话流程。
   var _holding = false;
 
+  /// 这次按下是否还够格算「轻点」：落到被包裹的输入框上、且没滑开。
+  var _tappable = false;
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -151,13 +163,25 @@ class _VoiceHoldDetectorState extends State<VoiceHoldDetector> {
     if (!widget.enabled) return;
     _origin = event.position;
     _holding = false;
+    // 只有落在真正的输入框上才把这次抬手当作「点一下输入」。落在提示层之类
+    // 盖上来的一层上时，那一层自己有 onTap，这里不掺和。
+    _tappable = _hitsChild(event.position);
     _timer?.cancel();
     _timer = Timer(widget.holdDelay, () {
       final origin = _origin;
       if (origin == null || !mounted) return;
       _holding = true;
+      _tappable = false;
       widget.onHoldStart(origin);
     });
+  }
+
+  /// 指针落点是否在被包裹的子树里。
+  bool _hitsChild(Offset globalPosition) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return false;
+    final local = box.globalToLocal(globalPosition);
+    return (Offset.zero & box.size).contains(local);
   }
 
   void _move(PointerMoveEvent event) {
@@ -168,6 +192,7 @@ class _VoiceHoldDetectorState extends State<VoiceHoldDetector> {
       if ((event.position - origin).distance > kVoiceDragTolerance) {
         _timer?.cancel();
         _origin = null;
+        _tappable = false;
       }
       return;
     }
@@ -176,10 +201,16 @@ class _VoiceHoldDetectorState extends State<VoiceHoldDetector> {
 
   void _up(PointerUpEvent event) {
     _timer?.cancel();
+    final wasHolding = _holding;
+    final wasTappable = _tappable;
     _origin = null;
-    if (!_holding) return;
     _holding = false;
-    widget.onHoldEnd();
+    _tappable = false;
+    if (wasHolding) {
+      widget.onHoldEnd();
+    } else if (wasTappable) {
+      widget.onTap?.call();
+    }
   }
 
   void _cancel(PointerCancelEvent event) {
@@ -187,6 +218,7 @@ class _VoiceHoldDetectorState extends State<VoiceHoldDetector> {
     final wasHolding = _holding;
     _origin = null;
     _holding = false;
+    _tappable = false;
     if (wasHolding) widget.onHoldCancel();
   }
 

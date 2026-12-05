@@ -30,6 +30,7 @@
 - 对话截断、压缩、系统提示词和上下文控制：`server/docs/conversation_control_logic.md`
 - 对话循环（ReAct / Function Calling）、上下文装配时序与 token 累积：`server/docs/chat_loop_and_context.md`
 - 上下文治理（五格进窗口、记忆分层配额、历史里的大工具结果）：`server/docs/context_governance_plan.md`
+- 人物资料只有一份（基本信息 vs 资料、单源、写入口）：`server/docs/people_profile_layers.md`
 - 多会话切换与生成中状态保留：`server/docs/session_switch_flow.md`
 - 初始化流程、模板与更新策略：`server/docs/init_method.md`
 - Token 用量和费用统计：`server/docs/token_cost_stats.md`

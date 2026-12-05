@@ -57,6 +57,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   final _scroll = ScrollController();
   Timer? _suggestTimer;
   List<FileHit> _files = [];
@@ -97,8 +98,9 @@ class _ChatPageState extends State<ChatPage> {
   void initState() {
     super.initState();
     widget.controller.ensureDraft();
-    widget.controller.addListener(_stickToEnd);
-    _input.addListener(_scheduleSuggest);
+    widget.controller.addListener(_onControllerChanged);
+    _input.addListener(_onInputChanged);
+    _inputFocus.addListener(_onInputFocusChanged);
     // 打开会话就该看到最新一条，而不是从第一条往下滑。
     _jumpToEndAfterLayout();
   }
@@ -110,6 +112,7 @@ class _ChatPageState extends State<ChatPage> {
     // 会留在新的 ListView 上，必须重新标记为「首次进入」，让它直接到底。
     if (oldWidget.sessionId != widget.sessionId) {
       _jumpedToEnd = false;
+      _stickToBottom.value = true;
       _scroll.jumpTo(0);
       _jumpToEndAfterLayout();
     }
@@ -119,21 +122,50 @@ class _ChatPageState extends State<ChatPage> {
   void dispose() {
     _suggestTimer?.cancel();
     _voiceTicker?.cancel();
-    widget.controller.removeListener(_stickToEnd);
+    widget.controller.removeListener(_onControllerChanged);
+    _inputFocus.removeListener(_onInputFocusChanged);
     _input.dispose();
+    _inputFocus.dispose();
     _scroll.dispose();
+    _stickToBottom.dispose();
     unawaited(_voice.dispose());
     super.dispose();
   }
 
   // ── 按住说话 ───────────────────────────────────────────────
   //
-  // 轻点打字、长按说话，同一个输入框两种手势（微信「按住说话」的做法）。
-  // 只在输入框为空时接管长按：里面有字时用户是在编辑，长按应该出选词菜单。
+  // 两段式，和微信「按住说话」同一个思路：
+  //
+  // 1. **键盘没起来时**（输入框空、无焦点）：输入框上盖着一层「长按说话」的
+  //    提示层，手指按在这里，长按就是录音；轻点则拿走这一层、唤起键盘，
+  //    让用户打字。
+  // 2. **键盘起来之后**：提示层消失，输入框回到普通文本输入框——光标可以拖动、
+  //    可以选择文字、可以改中间某几个字。关掉键盘时若输入框是空的，提示层
+  //    重新出现。
+  //
+  // 之前是「输入框为空就接管长按」，于是空输入框时 `enableInteractiveSelection`
+  // 被关掉；而这个开关不会因为用户开始打字自动恢复，结果是打字之后光标依然
+  // 拖不动——「无法拖动光标」就是从这里来的。现在选择能力永远是开的，
+  // 长按只由提示层这一层决定。
 
+  /// 键盘是否起来（输入框有焦点）。有焦点时提示层让位给真正的输入。
+  var _inputFocused = false;
+
+  /// 现在是否处在「长按说话」阶段：键盘没起、输入框空、没有在生成、没有在识别。
   bool get _voiceAllowed =>
+      !_inputFocused &&
       _input.text.isEmpty &&
       widget.controller.machine.current?.isStreaming != true;
+  void _onInputChanged() {
+    // 提示层只在「空且未聚焦」时出现，两个条件之后都要重画。
+    if (mounted) setState(() {});
+    _scheduleSuggest();
+  }
+
+  void _onInputFocusChanged() {
+    if (_inputFocused == _inputFocus.hasFocus) return;
+    setState(() => _inputFocused = _inputFocus.hasFocus);
+  }
 
   void _onVoiceDown(Offset origin) {
     if (!_voiceAllowed) return;
@@ -250,9 +282,29 @@ class _ChatPageState extends State<ChatPage> {
   /// 贴底还在等待中的帧数。给异步加载回来的历史留出布局时间。
   var _stickFrames = 0;
 
+  /// 现在是否跟随最新输出（业界通称 `stick`）。
+  ///
+  /// 这是流式对话里唯一需要判断的东西：
+  /// - `true`：内容一长高就贴到底，用户在「看尾巴」；
+  /// - `false`：用户已经自己拿走了滚动位置，我们**一律不动**。
+  ///
+  /// 为什么不用「离底部是否小于某个阈值」在每帧重新算：生成中内容每几十毫秒
+  /// 就长高一次，用户刚上滑一点点，下一帧距离又回到阈值内，于是被拽回底部——
+  /// 这正是「生成时界面拖不动」的来源。位置一旦交给用户，只有两种情况收回：
+  /// 用户自己滑回底部，或点了「回到最新」。发新消息也算一次明确的收回。
+  ///
+  /// 用 `ValueNotifier` 而不是 `setState`：判断发生在滚动通知里，那里可能还在
+  /// 布局阶段，只让「回到最新」那一个按钮重建最稳。
+  final _stickToBottom = ValueNotifier<bool>(true);
+
+  /// 手指正压在消息区上。压着时绝不执行跟随滚动：
+  /// 拖动手势在竞技场里赢之前有几帧，`jumpTo` 会和手指互相拉扯。
+  var _pointerOnList = false;
+
   /// 首次进入：无条件贴底（此时离底部很远也必须跳，不是「用户在读历史」）。
   void _jumpToEndAfterLayout() {
     _stickFrames = 8;
+    _stickToBottom.value = true;
     WidgetsBinding.instance.addPostFrameCallback(_stickFrame);
   }
 
@@ -269,20 +321,51 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  void _stickToEnd() {
+  /// `controller` 任意一次通知（流式 chunk、新消息、加载完成）走这里。
+  void _onControllerChanged() {
     // 还没贴过底：这一份历史是刚加载完的，直接到底，别管当前离底部多远。
     if (!_jumpedToEnd) {
       _jumpToEndAfterLayout();
       return;
     }
+    if (!_stickToBottom.value) return;
+    if (_pointerOnList) {
+      // 手指在屏上（多半正要拖）：这一帧不跟随，等抬手或滑完再看。
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
+      if (!_stickToBottom.value || _pointerOnList) return;
       final position = _scroll.position;
-      // 已经跳到底部的常规情况：只有用户本来就在底部附近，才继续跟随新消息。
-      // 用户主动往上翻看历史时（离底部 > 160）不再抢滚动位置。
-      if (position.maxScrollExtent - position.pixels > 160) return;
+      if (position.maxScrollExtent - position.pixels <= 0.5) return;
       _scroll.jumpTo(position.maxScrollExtent);
     });
+  }
+
+  /// 用户手指移开了「贴底」这件事：从这一刻起不自动跟随，让位置留在用户手里。
+  void _releaseStick() => _stickToBottom.value = false;
+
+  /// 用户滑回底部（或点「回到最新」）：重新跟随。
+  void _resumeStick() => _stickToBottom.value = true;
+
+  /// 消息区每一次滚动都过这里，只做一件事：判断用户离「贴底」还近不近。
+  ///
+  /// - 上滑离开底部：立刻解除跟随（`stick = false`），此后新内容只长在下面，
+  ///   用户看的那一行不会被拉走；
+  /// - 滑回底部：重新跟随。
+  ///
+  /// 用 `ScrollNotification` 而不是手势回调：惯性滑动、程序化滚动、拖拽都会
+  /// 经过它，判断依据是**真实位置**，不是「谁发的」。
+  bool _onListScroll(ScrollNotification notification) {
+    final metrics = notification.metrics;
+    // 只认自己的那个纵向列表（草稿图片那一行是横向的，也会冒泡上来）。
+    if (metrics.axis != Axis.vertical || notification.depth != 0) return false;
+    if (metrics.maxScrollExtent - metrics.pixels <= 24) {
+      _resumeStick();
+    } else {
+      _releaseStick();
+    }
+    return false;
   }
 
   @override
@@ -340,51 +423,88 @@ class _ChatPageState extends State<ChatPage> {
                     //
                     // `Listener` 不进竞技场，路径上每个点都收得到；再用指针位移
                     // 区分「点」与「拖」：位移很小才算点，滑动看历史不动焦点。
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (event) {
-                        _pressOrigin = event.position;
-                        _pointerMoved = false;
-                      },
-                      onPointerMove: (event) {
-                        final origin = _pressOrigin;
-                        if (origin == null) return;
-                        if ((event.position - origin).distance > 10) {
-                          _pointerMoved = true;
-                        }
-                      },
-                      onPointerUp: (_) {
-                        _pressOrigin = null;
-                        if (_pointerMoved) return;
-                        FocusScope.of(context).unfocus();
-                        _clearSuggest();
-                      },
-                      onPointerCancel: (_) {
-                        _pressOrigin = null;
-                        _pointerMoved = false;
-                      },
-                      child: runtime.messages.isEmpty
-                          ? const AiEmptyState(
-                              icon: Icons.forum_outlined,
-                              title: '开始对话',
-                              detail: '输入问题，@ 选文件，/ 选命令。',
-                            )
-                          : ListView.builder(
-                              controller: _scroll,
-                              padding: const EdgeInsets.fromLTRB(
-                                AiSpace.s2,
-                                AiSpace.s2,
-                                AiSpace.s2,
-                                AiSpace.s1,
+                    child: Stack(
+                      children: [
+                        Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerDown: (event) {
+                            _pressOrigin = event.position;
+                            _pointerMoved = false;
+                            // 手指一落下就冻结跟随：拖动手势要过几帧才在竞技场里
+                            // 赢下 Scrollable，这几帧里若继续 `jumpTo`，界面上就是
+                            // 「按住不动、拖不开」。
+                            _pointerOnList = true;
+                          },
+                          onPointerMove: (event) {
+                            final origin = _pressOrigin;
+                            if (origin == null) return;
+                            if ((event.position - origin).distance > 10) {
+                              _pointerMoved = true;
+                            }
+                          },
+                          onPointerUp: (_) {
+                            _pressOrigin = null;
+                            _pointerOnList = false;
+                            if (_pointerMoved) return;
+                            FocusScope.of(context).unfocus();
+                            _clearSuggest();
+                          },
+                          onPointerCancel: (_) {
+                            _pressOrigin = null;
+                            _pointerOnList = false;
+                            _pointerMoved = false;
+                          },
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: _onListScroll,
+                            child: runtime.messages.isEmpty
+                                ? const AiEmptyState(
+                                    icon: Icons.forum_outlined,
+                                    title: '开始对话',
+                                    detail: '输入问题，@ 选文件，/ 选命令。',
+                                  )
+                                : ListView.builder(
+                                    controller: _scroll,
+                                    padding: const EdgeInsets.fromLTRB(
+                                      AiSpace.s2,
+                                      AiSpace.s2,
+                                      AiSpace.s2,
+                                      AiSpace.s1,
+                                    ),
+                                    itemCount: runtime.messages.length,
+                                    itemBuilder: (context, index) => _MessageTile(
+                                      controller: widget.controller,
+                                      message: runtime.messages[index],
+                                      onRestart: () =>
+                                          _truncate(runtime.messages[index]),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        // 「回到最新」浮在消息区右下角，只在用户自己翻走了以后
+                        // 出现。生成中它是「我认了，继续看新内容」的唯一出口，
+                        // 比让用户一路滑到底去重新贴底更明确。
+                        ValueListenableBuilder<bool>(
+                          valueListenable: _stickToBottom,
+                          builder: (context, stick, _) {
+                            if (stick || !_jumpedToEnd) {
+                              return const SizedBox.shrink();
+                            }
+                            return Align(
+                              alignment: Alignment.bottomRight,
+                              child: Padding(
+                                padding: const EdgeInsets.all(AiSpace.s2),
+                                child: _JumpToLatest(
+                                  onPressed: () {
+                                    if (!_scroll.hasClients) return;
+                                    _resumeStick();
+                                    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                                  },
+                                ),
                               ),
-                              itemCount: runtime.messages.length,
-                              itemBuilder: (context, index) => _MessageTile(
-                                controller: widget.controller,
-                                message: runtime.messages[index],
-                                onRestart: () =>
-                                    _truncate(runtime.messages[index]),
-                              ),
-                            ),
+                            );
+                          },
+                        ),
+                      ],
                     ),
                   ),
                   if (_files.isNotEmpty || _commands.isNotEmpty)
@@ -414,6 +534,9 @@ class _ChatPageState extends State<ChatPage> {
                   if (machine.permissionVisible &&
                       machine.currentSessionId == widget.sessionId)
                     _PermissionBar(controller: widget.controller),
+                  // 「回到最新」浮在消息区右下角，只在用户自己翻走了以后出现。
+                  // 生成中它是「我认了，继续看新内容」的唯一出口，比让用户
+                  // 一路滑到底去重新贴底更明确。
                   SafeArea(
                     child: Padding(
                       // 左右留 12 而不是 16：这一行在 320 宽屏上已经把 5 个 44 宽
@@ -486,27 +609,41 @@ class _ChatPageState extends State<ChatPage> {
                                 // 消息区的 Listener 判定之前把焦点拿掉，滑动看历史
                                 // 也会被它收掉。收键盘统一由消息区那个 Listener 负责。
                                 //
-                                // 长按空输入框 = 按住说话。输入框里有字时把长按还给
-                                // 输入框自己（选词/全选），不抢手势。
+                                // 「轻点输入 / 长按说话」两段式挂在这一个 `Listener`
+                                // 上：轻点由 `onTap` 唤起键盘，长按走录音。不额外盖
+                                // 一层提示——盖上去的层会把指针全吃掉，长按反而没了。
                                 child: VoiceHoldDetector(
                                   enabled: _voiceAllowed,
                                   onHoldStart: _onVoiceDown,
                                   onHoldMove: _onVoiceMove,
                                   onHoldEnd: _onVoiceUp,
                                   onHoldCancel: _onVoiceCancel,
+                                  onTap: () => _inputFocus.requestFocus(),
                                   child: TextField(
                                     controller: _input,
+                                    focusNode: _inputFocus,
                                     minLines: 1,
                                     maxLines: 5,
                                     onTapOutside: (_) {},
-                                    // 空输入框没有可选的文字，长按却仍会让
-                                    // `EditableText` 弹放大镜 / 选择手柄，压在我们
-                                    // 那层录音浮层上面。禁用选择不动输入能力。
-                                    enableInteractiveSelection: !_voiceAllowed,
+                                    // 有字时一定要能拖光标、选词、改中间的某几个字。
+                                    // 空输入框关掉它，长按就不会弹出系统的放大镜 /
+                                    // 选择手柄压在我们那层录音浮层上。这两个状态之间
+                                    // 的切换靠 `_onInputChanged` 重建，不能只在首次
+                                    // 构建时算一次——以前就是只算一次，打完字光标拖不动。
+                                    enableInteractiveSelection: _input.text.isNotEmpty,
                                     decoration: InputDecoration(
-                                      hintText: _input.text.isEmpty
-                                          ? '输入消息，@ 选文件，长按说话'
-                                          : '输入消息，@ 选文件，/ 选命令',
+                                      hintText: _inputFocused
+                                          ? '输入消息，@ 选文件，/ 选命令'
+                                          : null,
+                                      // 键盘没起来时的提示：一个话筒 + 一句话，
+                                      // 不接收指针，长按照旧交给外层。
+                                      prefixIcon: !_inputFocused && _input.text.isEmpty
+                                          ? const Padding(
+                                              padding: EdgeInsets.only(left: 12, right: 6),
+                                              child: _VoiceHint(),
+                                            )
+                                          : null,
+                                      prefixIconConstraints: const BoxConstraints(),
                                     ),
                                   ),
                                 ),
@@ -835,6 +972,69 @@ class _ChatPageState extends State<ChatPage> {
           },
         );
       },
+    );
+  }
+}
+
+/// 键盘没起来时，输入框里那行「轻点输入，长按说话」的提示。
+///
+/// 只负责长相，**不接收指针**（`IgnorePointer`）：它一旦吃掉指针，长按到了
+/// 输入框下面的 `VoiceHoldDetector` 就无从判定，「轻点输入，长按说话」反而
+/// 两个都做不成。轻点和长按都由同一个 `VoiceHoldDetector` 分流。
+class _VoiceHint extends StatelessWidget {
+  const _VoiceHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AiTokens.of(context);
+    return IgnorePointer(
+      child: Row(
+        children: [
+          Icon(Icons.mic_none, size: 16, color: tokens.muted),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              '轻点输入，长按说话',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 「回到最新」：生成中翻到上面看时，用它重新贴回输出。
+class _JumpToLatest extends StatelessWidget {
+  const _JumpToLatest({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      elevation: 2,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.arrow_downward, size: 14),
+              const SizedBox(width: 4),
+              Text('回到最新', style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

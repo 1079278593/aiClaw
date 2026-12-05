@@ -483,16 +483,21 @@ void main() {
     // 旧实现里的 Switch 与「自述中」这个只改文案的按钮都不该再出现。
     expect(find.byType(Switch), findsNothing);
     expect(find.text('自述中'), findsNothing);
-    // 默认是原话，提示语说明这一条会存成原话。
-    expect(find.text('记一句原话'), findsOneWidget);
+    // 键盘没起来时先说清这一格怎么用：轻点写字，长按说话。
+    expect(find.text('轻点写字，长按说话'), findsOneWidget);
 
-    // 切到自述后仍能一眼看出选中档，提示语换成「我写的经过」。
+    // 切到自述不改变这一档的用法提示。
     await tester.tap(find.text('自述'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('自述中'), findsNothing);
+    expect(find.text('轻点写字，长按说话'), findsOneWidget);
+
+    // 键盘起来之后才换成「这一条会存成什么」的提示。
+    await tester.tap(find.byType(TextField).first);
+    await tester.pumpAndSettle();
     expect(find.text('写下经过、想法或情境'), findsOneWidget);
-    expect(find.text('记一句原话'), findsNothing);
+    expect(find.text('轻点写字，长按说话'), findsNothing);
   });
 
   testWidgets('键盘开着时点原文空白先收键盘，不弹修改框', (tester) async {
@@ -570,6 +575,22 @@ void main() {
 
     expect(api.patches, 1);
     expect(find.text('保存'), findsNothing, reason: '存完这一行应该收起');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('基本信息里简称只出现一次，编辑态能改它并随 PATCH 发出去', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    // 曾经连着写了两遍 `_profileField('简称', ...)`，编辑态会渲染出两行。
+    // 简称以前也只能去档案全文里改，表单里没有入口。
+    expect(find.text('基本信息'), findsOneWidget);
+    expect(find.text('简称'), findsOneWidget);
+    expect(find.text('昵称'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
