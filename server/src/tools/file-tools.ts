@@ -9,13 +9,8 @@ import type { ToolContext, ToolDefinition, ToolResult } from "./types.js";
 import type { MessageContentPart } from "../types/index.js";
 import type { FSPolicy } from "../config/schema.js";
 import { MAX_IMAGE_BYTES, normalizeImageBuffer } from "../media/image.js";
-import {
-  assertFsAccess,
-  pathMatchesAny,
-  resolvePath,
-  resolvePolicyEntries,
-  ToolError,
-} from "./fs-policy.js";
+import { assertFsAccess, pathMatchesAny, resolvePath, resolvePolicyEntries, ToolError } from "./fs-policy.js";
+import { refreshProfileLabelForPath } from "../people/profile-path.js";
 
 type ListInput = { path: string };
 type ReadInput = { path: string; offset?: number; limit?: number };
@@ -25,6 +20,7 @@ type GrepInput = { pattern: string; path?: string; literal?: boolean; regex?: bo
 type MoveInput = { path: string; new_path: string };
 type DeleteInput = { path: string };
 type FilePolicy = FSPolicy;
+
 
 // Image types that vision models reliably accept as data URLs.
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
@@ -222,6 +218,7 @@ function makeWriteTool(policy: FilePolicy): ToolDefinition<WriteInput> {
         assertFsAccess(resolved, "write", policy);
         await fs.mkdir(path.dirname(resolved), { recursive: true });
         await fs.writeFile(resolved, input.content, "utf-8");
+        await refreshProfileLabelForPath(resolved);
         return { content: `Written to ${input.path}` };
       } catch (err) {
         if (err instanceof ToolError) return { content: err.message, isError: true };
@@ -256,6 +253,7 @@ function makeEditTool(policy: FilePolicy): ToolDefinition<EditInput> {
           // 导致 new_string 中的 $$（如 LaTeX 公式）被静默折叠。
           const updated = original.replace(input.old_string, () => input.new_string);
           await fs.writeFile(resolved, updated, "utf-8");
+          await refreshProfileLabelForPath(resolved);
           return { content: `Edited ${input.path}` };
         }
 
@@ -267,6 +265,7 @@ function makeEditTool(policy: FilePolicy): ToolDefinition<EditInput> {
           // 函数形式替换，理由同上
           const updated = normalized.replace(normalizedOld, () => normalizedNew);
           await fs.writeFile(resolved, updated, "utf-8");
+          await refreshProfileLabelForPath(resolved);
           return { content: `Edited ${input.path}` };
         }
 

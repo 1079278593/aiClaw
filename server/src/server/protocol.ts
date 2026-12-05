@@ -31,6 +31,8 @@ export type ClientMessage =
       selectedPreviewText?: string;
       threadPath?: string;
       captureJob?: "organize";
+      /** 上一轮「这句话提到的人」选的是谁（阶段 2）。有值就直接用他，不再猜名字。 */
+      focusPersonId?: string;
     }
   | { type: "toolPermissionResponse"; requestId: string; allowed: boolean }
   | { type: "setWritePermission"; enabled: boolean }
@@ -88,6 +90,28 @@ export type ServerMessage =
   /// 第一轮之后自动起的标题。客户端据此就地更新列表与顶栏，不必重新拉取。
   /// 也用于别处（如手动改名）广播：收到就覆盖本地那份。
   | { type: "sessionTitle"; sessionId: string; runId?: string; sequence?: number; title: string }
+  /**
+   * 这句话点名了多个人，需要人指定是哪一个（阶段 2，见 plan_people_links §7）。
+   *
+   * 与 `toolPermissionRequest` 刻意分开：那是「工具要不要授权」，
+   * 复用它会让界面混进两件性质不同的事（拒绝授权 = 不执行；不选人 = 只是不注入）。
+   * 这一轮已经照常回答，选或不选都不阻塞生成。
+   */
+  | {
+      type: "personMentionChoice";
+      sessionId: string;
+      runId: string;
+      sequence: number;
+      /** 这一轮里出现的称呼，用于提示语。 */
+      labels: string[];
+      candidates: Array<{
+        personId: string;
+        name: string;
+        relation: string;
+        /** 与当前人有边时给出类型，空串表示没有边。 */
+        linkType: string;
+      }>;
+    }
   | { type: "toolCall"; sessionId: string; runId: string; sequence: number; name: string; input: Record<string, unknown>; callId: string }
   | { type: "toolResult"; sessionId: string; runId: string; sequence: number; name: string; content: string; isError: boolean; callId: string }
   | { type: "loopProgress"; sessionId: string; runId: string; sequence: number; round: number; toolCalls: number; maxToolCalls: number }

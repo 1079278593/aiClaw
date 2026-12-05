@@ -1,5 +1,6 @@
 import { jsonRequest, requestJson } from "../api.js";
 import { escHtml } from "../format.js";
+import { openImagePreview } from "../render/image-preview.js";
 import {
   parsePersonProfile,
   personImageUrl,
@@ -16,6 +17,8 @@ export function createPeopleFeature({ state, actions }) {
   let pane = "raw";
   /** 档案子模式：阅读 | 编辑资料 | 编辑全文 markdown。 */
   let profileMode = "read";
+  /** 相册里点「替换」时选中的照片 id，等文件选完再用。 */
+  let albumReplaceTarget = "";
   let mine = false;
   let note = false;
   let analysisSessions = [];
@@ -52,6 +55,9 @@ export function createPeopleFeature({ state, actions }) {
       previewPath,
       selectedText,
       captureJob: state.personThread?.captureJob,
+      // 候选条上选过的人（plan_people_links §7）。换人时清掉：那是针对
+      // 上一个人的对话选的，带到新的人身上就是错的。
+      focusPersonId: samePerson ? state.personThread.focusPersonId : undefined,
     };
     const banner = document.getElementById("person-banner");
     if (banner) {
@@ -323,6 +329,81 @@ export function createPeopleFeature({ state, actions }) {
     return [person?.relation, person?.location, person?.role].map((item) => String(item ?? "").trim()).filter(Boolean);
   }
 
+  // ---- 直接关系 ----
+  // 读写都走 `/api/people/:id/links`：一行是两个人共用的一条边，不进任何一边的档案。
+  const LINK_TYPES = ["家人", "伴侣", "朋友", "同事", "同学", "邻居", "合作"];
+  const LINK_ROWS_SHOWN = 8;
+
+  function linkRowsDetail() {
+    return Array.isArray(detail?.links) ? detail.links : [];
+  }
+
+  /** 可选的对方：已建档、不是自己、且没有被别的行占掉。 */
+  function linkSelectOptions(selected, taken) {
+    const blocked = new Set(taken);
+    blocked.delete(selected);
+    const options = [`<option value="">选一个人</option>`];
+    for (const person of people) {
+      if (person.id === personId) continue;
+      if (blocked.has(person.id) && person.id !== selected) continue;
+      options.push(
+        `<option value="${escHtml(person.id)}"${person.id === selected ? " selected" : ""}>${escHtml(person.name || person.id)}</option>`,
+      );
+    }
+    return options.join("");
+  }
+
+  function linkEditRowHtml(link, taken) {
+    const personIdValue = link?.personId || "";
+    const type = link?.type || "朋友";
+    const note = link?.note || "";
+    return `<div class="people-link-edit" data-link-row>
+      <div class="people-link-edit-head">
+        <select data-link-person>${linkSelectOptions(personIdValue, taken)}</select>
+        <button type="button" data-link-remove title="删除这条关系">×</button>
+      </div>
+      <div class="people-link-types">
+        ${LINK_TYPES.map((item) => `<button type="button" data-link-type="${escHtml(item)}" class="${item === type ? "active" : ""}">${escHtml(item)}</button>`).join("")}
+      </div>
+      <input type="text" data-link-note placeholder="一句说明，例如最近一起做项目" value="${escHtml(note)}" maxlength="80">
+    </div>`;
+  }
+
+  function linksReadCardHtml() {
+    const rows = linkRowsDetail();
+    if (!rows.length) return "";
+    const shown = rows.slice(0, LINK_ROWS_SHOWN);
+    const more = rows.length > shown.length
+      ? `<p class="people-link-more">还有 ${rows.length - shown.length} 条，只显示直接关系</p>`
+      : "";
+    return `<section class="people-profile-card people-links-card">
+      <h3>直接关系</h3>
+      ${shown
+        .map((link) => {
+          const name = link.name || link.personId || "";
+          const note = String(link.note || "").trim();
+          // 和「基本信息」的键值行同一个形状：左列类型，右列人与一句说明。
+          return `<div class="people-fact-row"><span>${escHtml(link.relationType || "")}</span><p>${escHtml(name)}${note ? `<em class="people-link-note">${escHtml(note)}</em>` : ""}</p></div>`;
+        })
+        .join("")}
+      ${more}
+    </section>`;
+  }
+
+  function linksEditSectionHtml() {
+    const rows = linkRowsDetail();
+    const taken = rows.map((link) => link.personId);
+    return `<div class="people-link-section">
+      <div class="people-link-head">
+        <span>直接关系</span>
+        <button type="button" id="people-link-add">添加一个人</button>
+      </div>
+      <div id="people-link-rows">
+        ${rows.map((link) => linkEditRowHtml({ personId: link.personId, type: link.relationType, note: String(link.note || "") }, taken)).join("")}
+      </div>
+    </div>`;
+  }
+
   function metaFactRowHtml(key = "", value = "", index = 0) {
     return `<div class="people-meta-fact" data-fact-index="${index}">
       <input type="text" data-fact-key placeholder="名称" value="${escHtml(key)}">
@@ -345,9 +426,22 @@ export function createPeopleFeature({ state, actions }) {
     const chipHtml = chips.length
       ? `<div class="people-profile-chips">${chips.map((chip) => `<span class="people-profile-chip">${escHtml(chip)}</span>`).join("")}</div>`
       : "";
-    const face = avatarUrl
+    const faceInner = avatarUrl
       ? `<img class="people-profile-avatar" src="${escHtml(avatarUrl)}" alt="">`
       : `<span class="people-profile-avatar people-profile-avatar-fallback">${initial}</span>`;
+    // 有图时点它看大图；占位时点它直接选图（占位没有大图可看）。
+    const face = avatarUrl
+      ? `<button type="button" class="people-avatar-hit" data-avatar-view title="看大图">${faceInner}</button>`
+      : `<label class="people-avatar-hit" title="点击上传头像">
+          <input type="file" id="people-avatar-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          ${faceInner}
+        </label>`;
+    const avatarCamera = avatarUrl
+      ? `<label class="people-avatar-camera" title="更换头像">
+          <input type="file" id="people-avatar-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          <span aria-hidden="true">◎</span>
+        </label>`
+      : "";
     const clearAvatar = person.avatarPath
       ? `<button type="button" id="people-avatar-clear" class="people-link-btn">恢复为首字头像</button>`
       : "";
@@ -356,15 +450,20 @@ export function createPeopleFeature({ state, actions }) {
       ${photos.map((photo) => {
         const src = personImageUrl(photo.path);
         const note = photo.note ? `<span class="people-album-note">${escHtml(photo.note)}</span>` : "";
-        return `<button type="button" class="people-album-thumb" data-photo-id="${escHtml(photo.id)}">
-          <img src="${escHtml(src)}" alt="" loading="lazy">${note}
-        </button>`;
+        // 点图看大图；替换/改说明/删除收在右上角「⋯」里，避免点一下就改掉图。
+        return `<div class="people-album-item">
+          <button type="button" class="people-album-thumb" data-photo-view="${escHtml(photo.id)}" title="看大图">
+            <img src="${escHtml(src)}" alt="" loading="lazy">${note}
+          </button>
+          <button type="button" class="people-album-more" data-photo-id="${escHtml(photo.id)}" title="替换、改说明或删除">⋯</button>
+        </div>`;
       }).join("")}
       <label class="people-album-add" title="添加照片">
         <input type="file" id="people-album-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
         <span aria-hidden="true">+</span>
       </label>
-    </div>`;
+    </div>
+    <input type="file" id="people-album-replace-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>`;
     const facts = (person.facts || []).filter((item) => item?.key && item?.value);
     const howMet = parsed.basics["如何认识"];
     // 基本信息：字段槽位 + 自定义 facts 合成一张卡。
@@ -391,16 +490,15 @@ export function createPeopleFeature({ state, actions }) {
     }).join("");
     return `<div class="people-profile-read">
       <div class="people-profile-bar">
-        <span class="people-profile-hint">同一份档案：字段在「编辑资料」，整段叙述在「编辑全文」。</span>
+        <span class="people-profile-hint">同一份档案：字段在「编辑」，整段叙述在「编辑全文」。</span>
         <div class="people-profile-bar-actions">
           <button type="button" id="people-profile-meta">编辑</button>
         </div>
       </div>
       <div class="people-profile-head">
-        <label class="people-avatar-hit" title="点头像上传">
-          <input type="file" id="people-avatar-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
-          ${face}
-        </label>
+        <div class="people-avatar-wrap">
+          ${face}${avatarCamera}
+        </div>
         <div class="people-profile-head-text">
           <h2>${escHtml(name || "未命名")}</h2>
           ${nickLine}
@@ -409,6 +507,7 @@ export function createPeopleFeature({ state, actions }) {
       </div>
       ${clearAvatar}
       ${album}
+      ${linksReadCardHtml()}
       ${basicCard}
       ${sections}
     </div>`;
@@ -441,6 +540,7 @@ export function createPeopleFeature({ state, actions }) {
         <button type="button" id="people-meta-add-fact">添加一行</button>
       </div>
       <div id="people-meta-facts">${factRows}</div>
+      ${linksEditSectionHtml()}
     </form>`;
   }
 
@@ -486,6 +586,15 @@ export function createPeopleFeature({ state, actions }) {
     else await reloadDetail();
   }
 
+  async function replaceAlbumPhoto(photoId, file) {
+    if (!file || !personId) return;
+    const body = new FormData();
+    body.set("file", file, file.name);
+    const { response, data } = await requestJson(`/api/people/${personId}/photos/${photoId}`, { method: "POST", body });
+    if (!response.ok) actions.showError?.(data.error || "替换失败");
+    else await reloadDetail();
+  }
+
   async function patchAlbumPhoto(photoId, note) {
     const { response, data } = await requestJson(
       `/api/people/${personId}/photos/${photoId}`,
@@ -502,6 +611,12 @@ export function createPeopleFeature({ state, actions }) {
   }
 
   async function manageAlbumPhoto(photo) {
+    const replace = window.confirm(`替换这张照片？\n\n确定 = 换一张图\n取消 = 继续（改说明或删除）`);
+    if (replace) {
+      albumReplaceTarget = photo.id;
+      document.getElementById("people-album-replace-file")?.click();
+      return;
+    }
     const edit = window.confirm(`${photo.note ? `说明：${photo.note}\n\n` : ""}确定 = 改说明\n取消 = 看看是否删除`);
     if (edit) {
       const note = window.prompt("照片说明", photo.note || "");
@@ -509,6 +624,54 @@ export function createPeopleFeature({ state, actions }) {
       return;
     }
     if (window.confirm("删除这张照片？")) await deleteAlbumPhoto(photo.id);
+  }
+
+  /** 把编辑区的行读出来。全空行（没选人）不算一条；同一人只留最后一行。 */
+  function readLinkRows() {
+    const byPeer = new Map();
+    document.querySelectorAll("#people-link-rows [data-link-row]").forEach((row) => {
+      const peer = row.querySelector("[data-link-person]")?.value?.trim() || "";
+      if (!peer) return;
+      const active = row.querySelector("[data-link-type].active");
+      const note = row.querySelector("[data-link-note]")?.value?.trim() || "";
+      // 下拉里选过的人不会再出现，但两行在同一个会话里被改成同一个人是可能的；
+      // 同一对人物只能有一条边，后写的覆盖，和边表的规则保持一致。
+      byPeer.set(peer, { personId: peer, relationType: active?.dataset.linkType || "朋友", note });
+    });
+    return [...byPeer.values()];
+  }
+
+  /** 逐行 upsert，再删掉被移除的行。整表替换会抹掉别人同时在改的那一行。 */
+  async function savePersonLinks() {
+    const next = readLinkRows();
+    const saved = linkRowsDetail();
+    const savedById = new Map(saved.map((link) => [link.personId, link]));
+    const kept = new Set();
+    for (const row of next) {
+      kept.add(row.personId);
+      const previous = savedById.get(row.personId);
+      if (previous && previous.relationType === row.relationType && String(previous.note || "") === row.note) continue;
+      const { response, data } = await requestJson(
+        `/api/people/${personId}/links`,
+        jsonRequest("PUT", { personId: row.personId, relationType: row.relationType, note: row.note }),
+      );
+      if (!response.ok) {
+        actions.showError?.(data.error || "关系没保存");
+        return false;
+      }
+    }
+    for (const link of saved) {
+      if (kept.has(link.personId)) continue;
+      const { response, data } = await requestJson(
+        `/api/people/${personId}/links`,
+        jsonRequest("DELETE", { personId: link.personId }),
+      );
+      if (!response.ok) {
+        actions.showError?.(data.error || "关系没删除");
+        return false;
+      }
+    }
+    return true;
   }
 
   async function savePersonMeta(event) {
@@ -540,6 +703,8 @@ export function createPeopleFeature({ state, actions }) {
       actions.showError?.(data.error || "资料没保存");
       return;
     }
+    // 关系是独立的一张表，档案 PATCH 成功后再落它。
+    if (!(await savePersonLinks())) return;
     profileMode = "read";
     await reloadDetail();
   }
@@ -547,6 +712,11 @@ export function createPeopleFeature({ state, actions }) {
   function bindProfileRead(stage) {
     stage.querySelector("#people-profile-meta")?.addEventListener("click", () => {
       profileMode = "meta";
+      // 关系编辑要选人：列表还没拿过就先拿一次，否则下拉里只有「选一个人」。
+      if (!people.length) {
+        void loadPeople().then(() => renderStage());
+        return;
+      }
       renderStage();
     });
     stage.querySelector("#people-profile-full")?.addEventListener("click", () => {
@@ -558,11 +728,28 @@ export function createPeopleFeature({ state, actions }) {
       event.target.value = "";
       void uploadPersonAvatar(file);
     });
+    stage.querySelector("[data-avatar-view]")?.addEventListener("click", () => {
+      const url = personImageUrl(detail?.person?.avatarPath);
+      if (url) openImagePreview(url, detail?.person?.name || "");
+    });
     stage.querySelector("#people-avatar-clear")?.addEventListener("click", () => void clearPersonAvatar());
     stage.querySelector("#people-album-file")?.addEventListener("change", (event) => {
       const file = event.target.files?.[0];
       event.target.value = "";
       void uploadAlbumPhoto(file);
+    });
+    stage.querySelector("#people-album-replace-file")?.addEventListener("change", (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      const target = albumReplaceTarget;
+      albumReplaceTarget = "";
+      if (file && target) void replaceAlbumPhoto(target, file);
+    });
+    stage.querySelectorAll("[data-photo-view]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const photo = (detail?.person?.photos || []).find((item) => item.id === button.dataset.photoView);
+        if (photo) openImagePreview(personImageUrl(photo.path), photo.note || "");
+      });
     });
     stage.querySelectorAll("[data-photo-id]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -579,6 +766,30 @@ export function createPeopleFeature({ state, actions }) {
     });
     stage.querySelector("#people-meta-form")?.addEventListener("submit", (event) => void savePersonMeta(event));
     bindMetaFactList(stage, stage.querySelector("#people-meta-facts"));
+    bindLinkEditor(stage);
+  }
+
+  /** 关系编辑区：换类型、删行、加行，全是本地操作，保存时才打接口。 */
+  function bindLinkEditor(stage) {
+    const container = stage.querySelector("#people-link-rows");
+    if (!container) return;
+    container.addEventListener("click", (event) => {
+      const typeButton = event.target.closest("[data-link-type]");
+      if (typeButton) {
+        const row = typeButton.closest("[data-link-row]");
+        row?.querySelectorAll("[data-link-type]").forEach((button) => {
+          button.classList.toggle("active", button === typeButton);
+        });
+        return;
+      }
+      if (event.target.closest("[data-link-remove]")) {
+        event.target.closest("[data-link-row]")?.remove();
+      }
+    });
+    stage.querySelector("#people-link-add")?.addEventListener("click", () => {
+      const taken = [...container.querySelectorAll("[data-link-person]")].map((select) => select.value).filter(Boolean);
+      container.insertAdjacentHTML("beforeend", linkEditRowHtml(undefined, taken));
+    });
   }
 
   function renderStage() {

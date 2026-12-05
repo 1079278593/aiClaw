@@ -340,10 +340,104 @@ describe("server", () => {
     const detail = await (await fetch(`http://127.0.0.1:${port}/api/people/${person.id}`)).json() as {
       current?: string;
       organizing?: boolean;
+      links?: unknown[];
     };
     expect(detail.current).toContain("schemaVersion: 1");
     // 界面靠这个区分「还在跑」与「跑完了但什么都没写」。
     expect(detail.organizing).toBe(false);
+    // 详情永远带 `links`（可能是空数组），界面不用区分「没这个字段」和「没有关系」。
+    expect(detail.links).toEqual([]);
+  });
+
+  it("person links live outside profile/meta and are shared by both sides", async () => {
+    const make = async (name: string) => {
+      const res = await fetch(`http://127.0.0.1:${port}/api/people`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      return (await res.json() as { person: { id: string } }).person;
+    };
+    const a = await make("小 A");
+    const b = await make("小 B");
+
+    // 写入
+    const put = await fetch(`http://127.0.0.1:${port}/api/people/${a.id}/links`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: b.id, relationType: "同事", note: "最近一起做项目" }),
+    });
+    expect(put.status).toBe(200);
+    const written = await put.json() as { links: Array<{ personId: string; name: string; relationType: string; note: string }> };
+    expect(written.links).toHaveLength(1);
+    expect(written.links[0]).toMatchObject({ personId: b.id, name: "小 B", relationType: "同事", note: "最近一起做项目" });
+
+    // 另一端读到同一行
+    const fromB = await (await fetch(`http://127.0.0.1:${port}/api/people/${b.id}`)).json() as {
+      links: Array<{ personId: string; name: string; relationType: string }>;
+    };
+    expect(fromB.links).toHaveLength(1);
+    expect(fromB.links[0]).toMatchObject({ personId: a.id, name: "小 A", relationType: "同事" });
+
+    // 档案与 meta 都没有多出 links 字段
+    const detailA = await (await fetch(`http://127.0.0.1:${port}/api/people/${a.id}`)).json() as {
+      person: Record<string, unknown>;
+      profile: string;
+    };
+    expect(detailA.person.links).toBeUndefined();
+    expect(detailA.profile).not.toContain("links");
+
+    // 改 note 是更新同一行，不是新增
+    await fetch(`http://127.0.0.1:${port}/api/people/${b.id}/links`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: a.id, relationType: "朋友", note: "改过了" }),
+    });
+    const again = await (await fetch(`http://127.0.0.1:${port}/api/people/${a.id}`)).json() as {
+      links: Array<{ relationType: string; note: string }>;
+    };
+    expect(again.links).toHaveLength(1);
+    expect(again.links[0]).toMatchObject({ relationType: "朋友", note: "改过了" });
+
+    // 不存在的人不给建
+    const bad = await fetch(`http://127.0.0.1:${port}/api/people/${a.id}/links`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: "nobody", relationType: "同事" }),
+    });
+    expect(bad.status).toBe(404);
+
+    // 非法类型
+    const badType = await fetch(`http://127.0.0.1:${port}/api/people/${a.id}/links`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: b.id, relationType: "上下级" }),
+    });
+    expect(badType.status).toBe(400);
+
+    // 删掉之后两端都空
+    const del = await fetch(`http://127.0.0.1:${port}/api/people/${a.id}/links`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: b.id }),
+    });
+    expect(del.status).toBe(200);
+    const emptyA = await (await fetch(`http://127.0.0.1:${port}/api/people/${a.id}`)).json() as { links: unknown[] };
+    const emptyB = await (await fetch(`http://127.0.0.1:${port}/api/people/${b.id}`)).json() as { links: unknown[] };
+    expect(emptyA.links).toEqual([]);
+    expect(emptyB.links).toEqual([]);
+
+    // 删人时清边：再建一条，删掉 B，A 上不能留下空白名字
+    await fetch(`http://127.0.0.1:${port}/api/people/${a.id}/links`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ personId: b.id, relationType: "同事" }),
+    });
+    await fetch(`http://127.0.0.1:${port}/api/people/${b.id}`, { method: "DELETE" });
+    const afterDelete = await (await fetch(`http://127.0.0.1:${port}/api/people/${a.id}`)).json() as {
+      links: unknown[];
+    };
+    expect(afterDelete.links).toEqual([]);
   });
 
   it("returns knowledge overview", async () => {

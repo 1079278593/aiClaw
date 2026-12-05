@@ -7,6 +7,7 @@ import { initSettings } from "./features/settings.js";
 import { closeGitSyncModal } from "./features/git-sync.js";
 import { createChatFeature } from "./features/chat.js";
 import { createPermissionFeature } from "./features/permissions.js";
+import { createMentionChoiceFeature } from "./features/mention-choice.js";
 import { createPickerFeature } from "./features/pickers.js";
 import { createSessionFeature } from "./features/sessions.js";
 import { createChatView } from "./dom.js";
@@ -28,6 +29,7 @@ const socket = createWebSocketClient({
   onStatus: setConnectionStatus,
 });
 const permissions = createPermissionFeature({ send: socket.send });
+const mentionChoice = createMentionChoiceFeature({ state });
 const streaming = createStreamingRenderer({ state });
 const renderer = createMessageRenderer({
   state,
@@ -44,9 +46,9 @@ const people = createPeopleFeature({ state, actions });
 const reflections = createReflectionsFeature({ state, actions });
 const pending = createPendingFeature({ state, actions });
 const experts = createExpertsFeature({ state, actions });
-const view = createChatView({ state, documents, pickers, permissions, actions, people, reflections });
-const chat = createChatFeature({ state, socket, renderer, streaming, pickers, permissions, documents, actions });
-const sessions = createSessionFeature({ state, socket, renderer, pickers, permissions, actions });
+const view = createChatView({ state, documents, pickers, permissions, actions, people, reflections, mentionChoice });
+const chat = createChatFeature({ state, socket, renderer, streaming, pickers, permissions, mentionChoice, documents, actions });
+const sessions = createSessionFeature({ state, socket, renderer, pickers, permissions, mentionChoice, actions });
 
 Object.assign(actions, view, chat, sessions, experts, {
   appendTypingDots: streaming.appendTypingDots,

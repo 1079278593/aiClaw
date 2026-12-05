@@ -132,3 +132,43 @@ class PersonPhotoRef {
   final String path;
   final String note;
 }
+
+/// 关系类型词表。与服务端 `PERSON_LINK_TYPES` 一致：全部对称，两端没有主次。
+/// 要加类型先改服务端，否则保存会被拒。
+const personLinkTypes = <String>['家人', '伴侣', '朋友', '同事', '同学', '邻居', '合作'];
+
+/// 一个人与另一个人之间的一条边。
+///
+/// 服务端只存两端 id：`links.json` 里一行是两个人共用的一条，
+/// 在哪一页改都是改这一行。这里的 `personId` 已经是「另一端」。
+class PersonLinkRef {
+  PersonLinkRef.fromJson(Map<String, Object?> json)
+      : id = '${json['id'] ?? ''}',
+        personId = '${json['personId'] ?? ''}',
+        name = '${json['name'] ?? ''}'.trim(),
+        type = '${json['relationType'] ?? ''}'.trim(),
+        note = '${json['note'] ?? ''}'.trim(),
+        updatedAt = '${json['updatedAt'] ?? ''}';
+
+  static List<PersonLinkRef> listFromJson(Object? raw) {
+    if (raw is! List) return const [];
+    final out = <PersonLinkRef>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final link = PersonLinkRef.fromJson(Map<String, Object?>.from(item));
+      if (link.personId.isEmpty) continue;
+      out.add(link);
+    }
+    return out;
+  }
+
+  final String id;
+  final String personId;
+  /// 对方称呼。读不到（对方已被删）时为空，界面按 id 兜底而不显示空白。
+  final String name;
+  final String type;
+  final String note;
+  final String updatedAt;
+
+  String get displayName => name.isNotEmpty ? name : personId;
+}

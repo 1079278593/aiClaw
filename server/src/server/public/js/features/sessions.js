@@ -1,7 +1,7 @@
 import { requestJson, jsonRequest } from "../api.js";
 import { escHtml } from "../format.js";
 
-export function createSessionFeature({ state, socket, renderer, pickers, permissions, actions }) {
+export function createSessionFeature({ state, socket, renderer, pickers, permissions, mentionChoice, actions }) {
   async function loadClientConfig() {
     const { data } = await requestJson("/api/config");
     state.availableProviders = Array.isArray(data?.availableProviders) ? data.availableProviders : ["zai"];
@@ -222,6 +222,8 @@ export function createSessionFeature({ state, socket, renderer, pickers, permiss
   function selectSession(id, detached) {
     const target = state.sessions.find((session) => session.id === id) || detached || null;
     permissions.hideActive();
+    // 候选条只对刚刚那一句话有效，换会话就清掉（plan_people_links §7）。
+    mentionChoice?.clear();
     saveSessionState(state.currentSessionId);
     state.currentSessionId = id;
     // 速度显示跟随会话：先清掉上个会话的速率，若目标会话在生成中，事件重放会恢复

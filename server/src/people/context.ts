@@ -7,6 +7,11 @@ export function buildPersonContextSuffix(options: {
   profile: string;
   /** `current.md` 全文（阶段 4）。整篇注入，上限已在写入时卡 1500 字。 */
   current?: string;
+  /**
+   * 这一轮用户输入里点名到的另一个人，已拼好的几行（见 plan_people_links §3）。
+   * 由调用方查好传入：本函数不读磁盘，纯拼装。
+   */
+  mentionedLines?: string[];
   previewPath?: string;
   selectedPreviewText?: string;
 }): string {
@@ -24,6 +29,13 @@ export function buildPersonContextSuffix(options: {
   const current = currentBody(options.current ?? "");
   if (current) {
     lines.push("当前判断（整篇，只回答现在按什么判断来回复）：", current);
+  }
+  const mentioned = (options.mentionedLines ?? []).filter((line) => line.trim());
+  if (mentioned.length) {
+    lines.push(
+      "这句话提到的人（没有对方档案正文，也不代表我已认识对方）：",
+      ...mentioned,
+    );
   }
   lines.push(
     `摘要路径：people/${options.id}/digest.md`,

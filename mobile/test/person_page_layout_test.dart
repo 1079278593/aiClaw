@@ -1,5 +1,7 @@
 import 'package:aiclaw_mobile/src/api_client.dart';
 import 'package:aiclaw_mobile/src/app_controller.dart';
+import 'package:aiclaw_mobile/ui/image_viewer_page.dart';
+import 'package:aiclaw_mobile/ui/person_avatar.dart';
 import 'package:aiclaw_mobile/ui/person_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,10 +16,26 @@ class _Api extends ApiClient {
   int patches = 0;
   /// 当前存的档案正文。PUT 之后要能读回去，否则保存完 `_load` 会把它冲掉。
   String profile = '档案';
+  /// 头像与相册。默认没有，测相册交互时再填。
+  String? avatarPath;
+  List<Map<String, Object?>> photos = [];
   List<Map<String, Object?>> sessions = [
     {'id': 's1', 'title': '很长的对话名称用来挤压窄屏布局', 'updatedAt': '2026-01-01T00:00:00.000Z'},
   ];
   int created = 0;
+  /// 直接关系。`/links` 的增删改都记在这里，用来断言打的是边表接口。
+  List<Map<String, Object?>> links = [];
+  /// 可添加的其它人物（关系编辑时从 `/api/people` 里选）。
+  List<Map<String, Object?>> otherPeople = [];
+  final linkPuts = <Map<String, Object?>>[];
+  final linkDeletes = <Map<String, Object?>>[];
+
+  String _nameOf(String personId) {
+    for (final person in otherPeople) {
+      if ('${person['id']}' == personId) return '${person['name'] ?? ''}';
+    }
+    return '';
+  }
 
   @override
   Future<Map<String, Object?>> getJson(Uri uri, {String token = ''}) async {
@@ -30,6 +48,9 @@ class _Api extends ApiClient {
     if (uri.path.endsWith('/entries')) {
       return {'entries': <Object?>[], 'hasMore': false};
     }
+    if (uri.path.endsWith('/api/people')) {
+      return {'people': otherPeople};
+    }
     if (uri.path.contains('/api/people/')) {
       return {
         'person': {
@@ -37,12 +58,15 @@ class _Api extends ApiClient {
           'name': '阿宁',
           'nicknames': <Object?>[],
           'shortNames': <Object?>[],
+          'avatarPath': avatarPath,
+          'photos': photos,
           if (lastOrganize != null) 'lastOrganize': lastOrganize,
         },
         'profile': profile,
         'digest': '摘要',
         'current': '按他怕被否定的性格来回复',
         'organizing': organizing,
+        'links': links,
       };
     }
     return const {};
@@ -67,6 +91,31 @@ class _Api extends ApiClient {
     }
     if (method == 'PATCH' && uri.path.contains('/api/people/')) {
       patches += 1;
+      return const {};
+    }
+    // 关系走独立路由：不打进档案 PATCH，也不改档案正文。
+    if (uri.path.endsWith('/links') && (method == 'PUT' || method == 'DELETE')) {
+      final body0 = body ?? const <String, Object?>{};
+      if (method == 'PUT') {
+        linkPuts.add(body0);
+        links = [
+          for (final link in links)
+            if ('${link['personId']}' != '${body0['personId']}') link,
+          {
+            'id': 'l${linkPuts.length}',
+            'personId': '${body0['personId']}',
+            'name': _nameOf('${body0['personId']}'),
+            'relationType': '${body0['relationType']}',
+            'note': '${body0['note'] ?? ''}',
+          },
+        ];
+      } else {
+        linkDeletes.add(body0);
+        links = [
+          for (final link in links)
+            if ('${link['personId']}' != '${body0['personId']}') link,
+        ];
+      }
       return const {};
     }
     if (method == 'PUT' && uri.path.endsWith('/api/documents/content')) {
@@ -591,6 +640,169 @@ void main() {
     expect(find.text('基本信息'), findsOneWidget);
     expect(find.text('简称'), findsOneWidget);
     expect(find.text('昵称'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('基本信息与资料卡不再挂说明文字', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 卡片下面那行实现说明（「改这里就是改档案本身」之类）不该给人看：
+    // 它是开发者的注释，用户只需要看到字段本身。
+    expect(find.textContaining('键值行'), findsNothing);
+    expect(find.textContaining('没有副本要同步'), findsNothing);
+    expect(find.textContaining('写成一段话'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('有边时显示直接关系卡，一行「名字 · 类型」加说明', (tester) async {
+    final api = _Api()
+      ..links = [
+        {'id': 'l1', 'personId': 'p2', 'name': '小 B', 'relationType': '同事', 'note': '最近一起做项目'},
+      ];
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    expect(find.text('直接关系'), findsOneWidget);
+    expect(find.text('小 B · 同事'), findsOneWidget);
+    expect(find.text('最近一起做项目'), findsOneWidget);
+    // 关系卡在编辑按钮之下、资料卡之上。
+    expect(
+      tester.getTopLeft(find.text('直接关系')).dy,
+      greaterThan(tester.getTopLeft(find.text('编辑')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('没有边不显示直接关系卡', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    expect(find.text('直接关系'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('新增一条关系走 /links 的 PUT，不走档案 PATCH', (tester) async {
+    final api = _Api()
+      ..otherPeople = [
+        {'id': 'p2', 'name': '小 B'},
+        {'id': 'p1', 'name': '阿宁'},
+      ];
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加一个人'));
+    await tester.pumpAndSettle();
+    // 选人列表里不该出现这个人自己。
+    expect(find.text('阿宁'), findsOneWidget); // 只有标题栏那一处
+    await tester.tap(find.text('小 B'));
+    await tester.pumpAndSettle();
+
+    // 默认类型是「朋友」，改成同事。
+    await tester.tap(find.widgetWithText(ChoiceChip, '同事'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '一句说明，例如最近一起做项目'), '最近一起做项目');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(api.linkPuts, hasLength(1));
+    expect(api.linkPuts.single['personId'], 'p2');
+    expect(api.linkPuts.single['relationType'], '同事');
+    expect(api.linkPuts.single['note'], '最近一起做项目');
+    expect(api.linkDeletes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('删掉一条关系走 /links 的 DELETE', (tester) async {
+    final api = _Api()
+      ..links = [
+        {'id': 'l1', 'personId': 'p2', 'name': '小 B', 'relationType': '同事', 'note': ''},
+      ];
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('删除这条关系'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(api.linkDeletes, hasLength(1));
+    expect(api.linkDeletes.single['personId'], 'p2');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点头像看大图，右下角相机按钮弹替换', (tester) async {
+    final api = _Api()..avatarPath = 'people/p1/media/avatar.jpg';
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 有图时点图本身是看大图，不是直接换图。
+    await tester.tap(find.byType(PersonAvatar).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerPage), findsNothing);
+
+    // 右下角那颗相机才是替换入口。
+    await tester.tap(find.byIcon(Icons.photo_camera_outlined).first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('长按头像弹出替换与删除', (tester) async {
+    final api = _Api()..avatarPath = 'people/p1/media/avatar.jpg';
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    await tester.longPress(find.byType(PersonAvatar).first);
+    await tester.pumpAndSettle();
+    expect(find.text('更换照片'), findsOneWidget);
+    expect(find.text('删除头像'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('没有头像时点头像是弹相册，不弹大图', (tester) async {
+    final api = _Api();
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 占位图没有「大图」可看，点它应该直接去选照片。
+    await tester.tap(find.byType(PersonAvatar).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerPage), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('相册格点击看大图，长按才出替换/改说明/删除', (tester) async {
+    final api = _Api()
+      ..photos = [
+        {'id': 'ph1', 'path': 'people/p1/media/p1.jpg', 'note': '海边'},
+      ];
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 点格子：看大图。
+    await tester.tap(find.byKey(const ValueKey('people/p1/media/p1.jpg')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageViewerPage), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // 长按格子：原来的三个操作都在，且「替换」从点击挪到了这里。
+    await tester.longPress(find.byKey(const ValueKey('people/p1/media/p1.jpg')));
+    await tester.pumpAndSettle();
+    expect(find.text('替换这张'), findsOneWidget);
+    expect(find.text('改说明'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -5,7 +5,7 @@ import { openKnowledgeModal } from "./features/knowledge.js";
 import { openUsageModal, switchUsageTab, setUsageDays, toggleUsageMetric } from "./features/usage.js";
 import { requestJson } from "./api.js";
 
-export function createChatView({ state, documents, pickers, permissions, actions, people, reflections }) {
+export function createChatView({ state, documents, pickers, permissions, actions, people, reflections, mentionChoice }) {
   let toolbarMenuOutsideClickBound = false;
   let staticModalBindingsBound = false;
 
@@ -78,6 +78,7 @@ export function createChatView({ state, documents, pickers, permissions, actions
                 <div id="tool-permission-title"></div><div id="tool-permission-body"></div>
                 <div id="tool-permission-actions"><button id="tool-permission-deny">拒绝</button><button id="tool-permission-allow">允许</button></div>
               </div>
+              <div id="person-mention-choice" hidden></div>
               <div id="file-picker-popover" role="listbox" aria-label="选择文件">
                 <div id="file-picker-popover-header"><strong>选择文件</strong></div>
                 <div id="file-picker-popover-body"><div id="file-picker-empty">无匹配文件</div><div id="file-picker-list"></div></div>
@@ -139,6 +140,7 @@ export function createChatView({ state, documents, pickers, permissions, actions
     syncModelControls();
     pickers.bindComposer();
     permissions.init();
+    mentionChoice?.init();
     actions.renderSessionList?.();
     actions.syncCompactButton();
     actions.updateTokenDisplay(state.latestUsage);

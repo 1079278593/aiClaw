@@ -3,6 +3,7 @@ import { mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
+import { forgetLabel, refreshLabel } from "./labels.js";
 import {
   CURRENT_CHAR_LIMIT,
   EMPTY_CURRENT,
@@ -361,10 +362,13 @@ export async function listPeople(userDataDir?: string): Promise<Person[]> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
+  // 目录里除了人物还有 `links.json` 这类文件。先按 id 格式过滤，
+  // 否则每读一次列表都要为它们各抛一次 404 再吞掉。
+  const ids = names.filter((name) => /^[A-Za-z0-9]+$/.test(name));
   // 并发读，不要 for + await 串行：读每人是两次独立的小文件 IO，
   // 串行时 120 人就是 240 次排队往返，并发后由文件系统自己调度。
   const people = await Promise.all(
-    names.map(async (name) => {
+    ids.map(async (name) => {
       try {
         return await readPerson(name, userDataDir);
       } catch (error) {
@@ -405,6 +409,7 @@ export async function createPerson(name: string, userDataDir?: string): Promise<
   await writeAtomic(path.join(dir, "digest.md"), EMPTY_DIGEST);
   await writeAtomic(path.join(dir, "current.md"), EMPTY_CURRENT);
   await writeAtomic(path.join(dir, "entries.jsonl"), "");
+  await refreshLabel(person.id, userDataDir);
   return { person, created: true };
 }
 
@@ -486,6 +491,11 @@ export async function updatePersonNames(
 export async function deletePerson(id: string, userDataDir?: string): Promise<void> {
   await readPerson(id, userDataDir);
   await rm(personDir(id, userDataDir), { recursive: true, force: true });
+  forgetLabel(id, userDataDir);
+  // 边表是跨人的：删掉这个人之后，别人页面上指向他的那一行也要消失，
+  // 否则会留下一个没有名字的空白关系。
+  const { removeLinksWithPerson } = await import("./links.js");
+  await removeLinksWithPerson(id, userDataDir);
 }
 
 export async function readEntries(id: string, userDataDir?: string): Promise<PersonEntry[]> {
@@ -643,6 +653,7 @@ export async function saveProfileDocument(
   // 现在读的时候直接从这份档案解析，没有第二个副本要维护。
   const { identityFromProfileMarkdown, factsFromBasicSection } = await import("./profile-meta.js");
   await touchPerson(id, userDataDir);
+  await refreshLabel(id, userDataDir);
   return {
     ...person,
     ...names,

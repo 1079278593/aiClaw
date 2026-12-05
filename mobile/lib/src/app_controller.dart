@@ -619,7 +619,11 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       selectedPreviewText: selection,
       threadPath: person == null ? null : 'people/${person.personId}',
       captureJob: organize ? 'organize' : null,
+      focusPersonId: machine.runtimeOf(sessionId).selectedFocusPersonId,
     ));
+    // 选定只对这一次发送有效：服务端会把它记在会话上，之后以服务端为准。
+    // 不清掉的话，下一轮客户端又把它传一遍，会盖掉服务端随后更新的选定。
+    machine.runtimeOf(sessionId).selectedFocusPersonId = null;
     if (!organize) draftImages.clear();
     if (person == null && attachDocument) selectedPreviewText = null;
     notifyListeners();

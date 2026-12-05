@@ -5,13 +5,15 @@ import type { ContextBudgetReport } from "../chat/context-budget.js";
 import type { TokenSpeedSnapshot } from "../chat/speed.js";
 import type { UsageRecord } from "../llm/types.js";
 import type { getLogger } from "../logger/index.js";
-import { loadSession } from "../session/index.js";
+import { loadSession, setSessionFocusPerson } from "../session/index.js";
 import type { Client } from "./protocol.js";
 import { sendToClient } from "./send.js";
 import { buildAugmentedUserContent } from "./services/chat-content.js";
 import { normalizeImageDataUrl } from "../media/image.js";
 import { appendUsageRecord } from "./services/usage-store.js";
 import { buildPersonContextSuffix, personIdFromThreadPath } from "../people/context.js";
+import { buildMentionLines, type MentionContext } from "../people/mention.js";
+import { createGetPersonSummaryTool } from "../people/summary.js";
 import { ORGANIZE_USER_TEXT, applyOrganizeResult, buildOrganizeMaterials, splitOrganizeReply, visibleBeforeMarker } from "../people/organize.js";
 import { markManualOrganize, scheduleAutoOrganize } from "../people/auto-organize.js";
 import { recordPersonInput } from "../people/input.js";
@@ -83,11 +85,12 @@ export async function processChatMessage(options: {
   selectedPreviewText?: string;
   threadPath?: string;
   captureJob?: "organize";
+  focusPersonId?: string;
   pendingPermissions: Map<string, { resolve: (allowed: boolean) => void; sessionId: string }>;
   config: Config;
   logger: ReturnType<typeof getLogger>;
 }): Promise<void> {
-  const { client, sessionId, content, images, provider, model, thinkingEffort, previewPath, selectedPreviewText, threadPath, captureJob, pendingPermissions, config, logger } = options;
+  const { client, sessionId, content, images, provider, model, thinkingEffort, previewPath, selectedPreviewText, threadPath, captureJob, focusPersonId, pendingPermissions, config, logger } = options;
   const confirmMode = config.fs?.confirm ?? "session";
   
   // Abort any existing chat for this session
@@ -122,6 +125,8 @@ export async function processChatMessage(options: {
     let visibleContent = content;
     let organizeLastAt: string | undefined;
     const organizing = captureJob === "organize";
+    /** 这一轮「提到的人」按谁算：本轮显式选择 > 会话上记住的 > 无。 */
+    let focus: string | undefined = personId ? focusPersonId : undefined;
     if (captureJob && captureJob !== "organize") {
       sendToClient(client, { type: "error", sessionId, message: "未知的整理任务" });
       return;
@@ -167,10 +172,39 @@ export async function processChatMessage(options: {
             return;
           }
         }
+        const mention: MentionContext = await buildMentionLines({
+          // 用截断后的正文：给模型一张它看不到名字的卡片没有意义。
+          text: visibleContent,
+          currentId: personId,
+          // 人选过的那个优先：他说「他老婆」这种没写名字的句子也该认得。
+          chosenId: focus ?? (await loadSession(sessionId).catch(() => null))?.focusPersonId,
+        }).catch(() => ({ lines: [] as string[] }));
+        // 多命中且无法裁决：这一轮照常回答（不阻塞），但把候选推给界面。
+        // 人选了之后下一轮按 id 注入，不用再靠猜名字。
+        if (mention.candidates?.length) {
+          sendChatEvent({
+            type: "personMentionChoice",
+            labels: mention.candidates.flatMap((item) => item.labels).slice(0, 4),
+            candidates: mention.candidates.map((item) => ({
+              personId: item.personId,
+              name: item.name,
+              relation: item.relation,
+              linkType: item.linkType,
+            })),
+          });
+        } else if (mention.person) {
+          // 这一轮已经认得是谁（名字唯一，或人选过）：记在会话上，
+          // 下一轮「他老婆」这种没写名字的句子还能接上。
+          focus = mention.person.id;
+          if (focusPersonId !== mention.person.id) {
+            await setSessionFocusPerson(sessionId, mention.person.id).catch(() => undefined);
+          }
+        }
         contextSuffix = buildPersonContextSuffix({
           id: personId,
           profile: record.profile,
           current: record.current,
+          mentionedLines: mention.lines,
           previewPath,
           selectedPreviewText,
         });
@@ -204,6 +238,9 @@ export async function processChatMessage(options: {
       signal: controller.signal,
       omitTools: organizing,
       organizing,
+      ...(personId && !organizing
+        ? { extraTools: [createGetPersonSummaryTool()] }
+        : {}),
       onToolCall: (name, input, callId) => sendChatEvent({ type: "toolCall", name, input, callId }),
       onToolResult: (name, resultContent, isError, callId) => sendChatEvent({ type: "toolResult", name, content: resultContent, isError, callId }),
       onLoopProgress: (progress) =>

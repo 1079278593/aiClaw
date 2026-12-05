@@ -172,6 +172,7 @@ export function handleWebSocketConnection(
           selectedPreviewText: message.selectedPreviewText,
           threadPath: message.threadPath,
           captureJob: message.captureJob,
+          focusPersonId: message.focusPersonId,
           pendingPermissions,
           config: activeConfig,
           logger,

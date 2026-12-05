@@ -61,6 +61,14 @@ export interface Session {
    * 下一轮生效。装配与限额见 `chat/experts.ts`（plan_experts §3）。
    */
   experts?: string[];
+  /**
+   * 人物对话里「这句话提到的人」被明确选定的那一个（阶段 2）。
+   *
+   * 存会话上而不是每轮由客户端传：多命中时人选过一次，说的就是这个人，
+   * 下一轮「他说他老婆」这种没写名字的句子也该认得。换人或清空时覆盖。
+   * 只在人物会话上有意义，普通聊天不写。
+   */
+  focusPersonId?: string;
 }
 
 // Config types - re-export from config module

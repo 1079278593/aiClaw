@@ -14,6 +14,7 @@ import 'widgets/ai_dialogs.dart';
 import 'widgets/ai_states.dart';
 import 'chat_page.dart';
 import 'image_crop_page.dart';
+import 'image_viewer_page.dart';
 import 'person_avatar.dart';
 import 'person_drawer.dart';
 
@@ -177,6 +178,15 @@ class _PersonPageState extends State<PersonPage>
   String? _birthday;
   String? _contact;
   var _facts = <PersonFactRow>[];
+  /// 这个人与别人的直接关系。读写都走 `/api/people/:id/links`，不进档案表单。
+  var _links = <PersonLinkRef>[];
+  /// 关系区是否装载完成。没装载就提交会把服务端那一行覆盖成空，所以保存要等它。
+  var _linksLoaded = false;
+  /// 编辑关系时的临时行：对方 id + 类型 + 说明。
+  var _editLinks = <({String personId, String type, TextEditingController note})>[];
+  /// 内存里还没有的那个人的名字。选人时只知道 id，显示名字要等下次 `_load`，
+  /// 中间这段时间用它兜住，避免编辑区里出现一串 id。
+  final _peerNames = <String, String>{};
   String? _avatarPath;
   var _photos = <PersonPhotoRef>[];
   var _profile = '';
@@ -298,6 +308,7 @@ class _PersonPageState extends State<PersonPage>
   }
 
   void _disposeFieldEditors() {
+    _disposeLinkEditors();
     _editRelation?.dispose();
     _editLocation?.dispose();
     _editRole?.dispose();
@@ -331,6 +342,152 @@ class _PersonPageState extends State<PersonPage>
     });
   }
 
+  // ---- 直接关系 ----
+
+  void _disposeLinkEditors() {
+    for (final row in _editLinks) {
+      row.note.dispose();
+    }
+    _editLinks = [];
+  }
+
+  /// 编辑态的行来源：已保存的那些 + 本次新增的。
+  void _beginLinkEdit() {
+    _disposeLinkEditors();
+    _editLinks = [
+      for (final link in _links)
+        (
+          personId: link.personId,
+          type: link.type.isEmpty ? personLinkTypes[2] : link.type,
+          note: TextEditingController(text: link.note),
+        ),
+    ];
+    for (final row in _editLinks) {
+      _listenField(row.note);
+    }
+  }
+
+  /// 关系区相对已保存内容有没有改动。与档案字段分开算：两者走不同接口。
+  bool get _linksDirty {
+    if (!_editingProfile) return false;
+    final saved = [
+      for (final link in _links) '${link.personId}|${link.type}|${link.note}',
+    ];
+    final edited = [
+      for (final row in _editLinks) '${row.personId}|${row.type}|${row.note.text.trim()}',
+    ];
+    return saved.join('\n') != edited.join('\n');
+  }
+
+  /// 保存关系：先落档案字段，再逐行 upsert，最后删掉被移除的行。
+  ///
+  /// 一行一行打，而不是提交整张表：两个人之间的边是共用的，另一边也可能同时在改，
+  /// 整表替换会把对方刚写的那一行抹掉。
+  Future<void> _saveLinks() async {
+    final byId = {for (final link in _links) link.personId: link};
+    final kept = <String>{};
+    for (final row in _editLinks) {
+      if (row.personId.trim().isEmpty) continue;
+      kept.add(row.personId);
+      final note = row.note.text.trim();
+      final previous = byId[row.personId];
+      if (previous != null && previous.type == row.type && previous.note == note) continue;
+      await widget.controller.api.sendJson(
+        'PUT',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/links'),
+        token: widget.controller.token,
+        body: {'personId': row.personId, 'relationType': row.type, 'note': note},
+      );
+    }
+    for (final link in _links) {
+      if (kept.contains(link.personId)) continue;
+      await widget.controller.api.sendJson(
+        'DELETE',
+        apiUri(widget.controller.baseUrl, '/api/people/${widget.personId}/links'),
+        token: widget.controller.token,
+        body: {'personId': link.personId},
+      );
+    }
+  }
+
+  /// 选一个人。只列已有人物，排除自己：关系两端都必须是已建档的 id。
+  Future<({String id, String name, String relation})?> _pickLinkPerson() async {
+    List<({String id, String name, String relation})> people;
+    try {
+      final data = await widget.controller.api.getJson(
+        // 查询参数走 apiUri 的第三项：塞进 path 会被当成路径转义掉。
+        apiUri(widget.controller.baseUrl, '/api/people', {'sort': 'name'}),
+        token: widget.controller.token,
+      );
+      people = [
+        for (final item in data['people'] is List ? data['people'] as List : const [])
+          if (item is Map)
+            (
+              id: '${item['id'] ?? ''}',
+              name: '${item['name'] ?? ''}'.trim(),
+              relation: '${item['relation'] ?? ''}'.trim(),
+            ),
+      ].where((person) => person.id.isNotEmpty).toList();
+    } on ApiException catch (error) {
+      if (mounted) showApiError(context, error);
+      return null;
+    }
+    final taken = {for (final row in _editLinks) row.personId};
+    final candidates = [
+      for (final person in people)
+        if (person.id != widget.personId && !taken.contains(person.id)) person,
+    ];
+    if (!mounted) return null;
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('没有可添加的人')));
+      return null;
+    }
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final person in candidates)
+              ListTile(
+                title: Text(person.name.isEmpty ? person.id : person.name),
+                subtitle: person.relation.isEmpty ? null : Text(person.relation),
+                onTap: () => Navigator.pop(context, person.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return null;
+    for (final person in candidates) {
+      if (person.id == picked) {
+        // 编辑区要在下一次 `_load` 之前就能显示名字。
+        _peerNames[person.id] = person.name;
+        return person;
+      }
+    }
+    return (id: picked, name: '', relation: '');
+  }
+
+  Future<void> _addLinkRow() async {
+    final person = await _pickLinkPerson();
+    if (person == null || !mounted) return;
+    setState(() {
+      final note = TextEditingController();
+      _listenField(note);
+      _editLinks.add((personId: person.id, type: personLinkTypes[2], note: note));
+    });
+  }
+
+  void _removeLinkRow(int index) {
+    if (index < 0 || index >= _editLinks.length) return;
+    setState(() {
+      _editLinks[index].note.dispose();
+      _editLinks.removeAt(index);
+    });
+  }
+
   void _beginFieldEdit() {
     final parsed = parsePersonProfile(_profile);
     _disposeFieldEditors();
@@ -349,15 +506,17 @@ class _PersonPageState extends State<PersonPage>
     for (final controller in [_editRelation!, _editLocation!, _editRole!, _editBirthday!, _editContact!, _editNick!, _editShort!, _editHowMet!, ..._editSections!]) {
       _listenField(controller);
     }
-    for (final row in _editFacts!) {
+    for (final row in _editFacts ?? const <(TextEditingController, TextEditingController)>[]) {
       _listenField(row.$1);
       _listenField(row.$2);
     }
+    _beginLinkEdit();
     setState(() => _editingProfile = true);
   }
 
   bool get _fieldsDirty {
     if (!_editingProfile) return false;
+    if (_linksDirty) return true;
     final parsed = parsePersonProfile(_profile);
     if ((_editRelation?.text.trim() ?? '') != (_relation ?? '')) return true;
     if ((_editLocation?.text.trim() ?? '') != (_location ?? '')) return true;
@@ -437,6 +596,13 @@ class _PersonPageState extends State<PersonPage>
         if (row.$1.text.trim().isNotEmpty && row.$2.text.trim().isNotEmpty)
           {'key': row.$1.text.trim(), 'value': row.$2.text.trim()},
     ];
+    // 关系还没从服务端装载完就保存，等于用一张空表去覆盖对方那一行。
+    if (_linksDirty && !_linksLoaded) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('关系还没装载完，稍后再保存')),
+      );
+      return;
+    }
     try {
       await widget.controller.api.sendJson(
         'PATCH',
@@ -461,6 +627,7 @@ class _PersonPageState extends State<PersonPage>
           'facts': facts,
         },
       );
+      if (_linksDirty) await _saveLinks();
       final nextProfile = _profileWithFieldEdits();
       if (nextProfile != _profile) {
         await _saveProfile(nextProfile);
@@ -556,6 +723,10 @@ class _PersonPageState extends State<PersonPage>
           _lastOrganize = last is Map ? Map<String, Object?>.from(last) : null;
         }
         _organizing = detail['organizing'] == true;
+        // 关系是独立的一张表，不随档案 PATCH 走。装载失败时保持 `_linksLoaded`
+        // 为 false，界面就不给保存，避免用空表覆盖掉服务端那一行。
+        _links = PersonLinkRef.listFromJson(detail['links']);
+        _linksLoaded = true;
         // 版本头不是内容：剥掉再显示。旧数据里模型抄回来的那份也一并清掉，
         // 否则摘要页顶部永远挂着一条分割线和 `schemaVersion: 1`。
         _profile = stripVersionHeaderNoise('${detail['profile'] ?? ''}');
@@ -1201,6 +1372,11 @@ class _PersonPageState extends State<PersonPage>
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: const Text('替换这张'),
+              onTap: () => Navigator.pop(context, 'replace'),
+            ),
+            ListTile(
               leading: const Icon(Icons.edit_outlined),
               title: const Text('改说明'),
               onTap: () => Navigator.pop(context, 'note'),
@@ -1215,6 +1391,10 @@ class _PersonPageState extends State<PersonPage>
       ),
     );
     if (!mounted || action == null) return;
+    if (action == 'replace') {
+      await _replaceAlbumPhoto(photo);
+      return;
+    }
     if (action == 'delete') {
       await _deleteAlbumPhoto(photo);
       return;
@@ -2080,6 +2260,10 @@ class _PersonPageState extends State<PersonPage>
                   ),
           ),
         ),
+        if (_editingProfile || _links.isNotEmpty) ...[
+          const SizedBox(height: AiSpace.s2),
+          _linksCard(),
+        ],
         if (_editingProfile ||
             (_relation ?? '').isNotEmpty ||
             (_location ?? '').isNotEmpty ||
@@ -2091,9 +2275,6 @@ class _PersonPageState extends State<PersonPage>
             _facts.isNotEmpty) ...[
           _profileCard(
             title: '基本信息',
-            // 「基本信息」和「资料」是同一份档案的两块，不是两份数据：
-            // 这里按字段改，改的是档案里 `## 基本信息` 那几行。
-            subtitle: '档案里的键值行。改这里就是改档案本身，没有副本要同步。',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2157,9 +2338,6 @@ class _PersonPageState extends State<PersonPage>
           const SizedBox(height: AiSpace.s2),
           _profileCard(
             title: parsed.sections[i].title,
-            subtitle: parsed.sections[i].title == '资料'
-                ? '同一份档案的另一半，写成一段话；整理时它会改写。'
-                : null,
             child: _profileField(
               parsed.sections[i].title,
               parsed.sections[i].body,
@@ -2182,6 +2360,7 @@ class _PersonPageState extends State<PersonPage>
 
   Widget _profileAvatar() {
     final scheme = Theme.of(context).colorScheme;
+    final hasAvatar = (_avatarPath ?? '').trim().isNotEmpty;
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -2191,28 +2370,77 @@ class _PersonPageState extends State<PersonPage>
           avatarPath: _avatarPath,
           size: 72,
           glyphPlaceholder: true,
-          onTap: _pickAvatar,
-          onLongPress: _avatarPath == null ? null : _clearAvatar,
+          // 有图时点击看大图，占位时点击弹相册：图本身不该既当入口又当操作按钮。
+          onTap: hasAvatar ? _viewAvatar : _pickAvatar,
+          onLongPress: hasAvatar ? _replaceAvatar : null,
         ),
         Positioned(
           right: -2,
           bottom: -2,
-          child: Material(
-            color: scheme.primary,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _pickAvatar,
-              child: SizedBox(
-                width: 28,
-                height: 28,
-                child: Icon(Icons.photo_camera_outlined, size: 16, color: scheme.onPrimary),
+          child: Tooltip(
+            message: '更换头像',
+            child: Material(
+              color: scheme.primary,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _pickAvatar,
+                child: SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Icon(Icons.photo_camera_outlined, size: 16, color: scheme.onPrimary),
+                ),
               ),
             ),
           ),
         ),
       ],
     );
+  }
+
+  void _viewAvatar() {
+    final path = _avatarPath?.trim();
+    if (path == null || path.isEmpty) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ImageViewerPage(
+          controller: widget.controller,
+          path: path,
+          title: _name,
+        ),
+      ),
+    );
+  }
+
+  /// 长按头像：替换或删除。占位时没有可删的，调用方不会走到这里。
+  Future<void> _replaceAvatar() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: const Text('更换照片'),
+              onTap: () => Navigator.pop(context, 'replace'),
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+              title: Text('删除头像', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'replace') {
+      await _pickAvatar();
+      return;
+    }
+    await _clearAvatar();
   }
 
   Widget _albumRow({required bool preview}) {
@@ -2253,7 +2481,8 @@ class _PersonPageState extends State<PersonPage>
   Widget _albumTile(PersonPhotoRef photo) {
     final uri = apiUri(widget.controller.baseUrl, '/api/image', {'path': photo.path});
     return GestureDetector(
-      onTap: () => _replaceAlbumPhoto(photo),
+      // 点击看大图；替换/改说明/删除都收进长按，避免「点一下就想换图」误触。
+      onTap: () => _viewAlbumPhoto(photo),
       onLongPress: () => _manageAlbumPhoto(photo),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AiRadius.card),
@@ -2269,6 +2498,18 @@ class _PersonPageState extends State<PersonPage>
           errorBuilder: (context, error, stackTrace) => ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
           ),
+        ),
+      ),
+    );
+  }
+
+  void _viewAlbumPhoto(PersonPhotoRef photo) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => ImageViewerPage(
+          controller: widget.controller,
+          path: photo.path,
+          title: photo.note,
         ),
       ),
     );
@@ -2376,10 +2617,121 @@ class _PersonPageState extends State<PersonPage>
     );
   }
 
-  Widget _profileCard({required String title, String? subtitle, required Widget child}) {
+  /// 直接关系：这个人还连着谁。只在有边或正在编辑时出现。
+  ///
+  /// 一行一行的「对方 · 类型」，有说明再补一行。读写走 `/links`，
+  /// 不动档案表单——关系是两个人共用的一行，不属于谁的档案。
+  Widget _linksCard() {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final tokens = AiTokens.of(context);
+    if (_editingProfile) {
+      return _profileCard(
+        title: '直接关系',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < _editLinks.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AiSpace.s2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          // 已保存的行有服务端给的名字；刚加的行用选人时记下的那个。
+                          child: Text(
+                            _links
+                                .where((link) => link.personId == _editLinks[i].personId)
+                                .map((link) => link.displayName)
+                                .followedBy([_peerNames[_editLinks[i].personId] ?? ''])
+                                .firstWhere((value) => value.isNotEmpty, orElse: () => _editLinks[i].personId),
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '删除这条关系',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _removeLinkRow(i),
+                          icon: Icon(Icons.close, size: 18, color: scheme.error),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AiSpace.s1),
+                    Wrap(
+                      spacing: AiSpace.s1,
+                      children: [
+                        for (final type in personLinkTypes)
+                          ChoiceChip(
+                            label: Text(type),
+                            selected: _editLinks[i].type == type,
+                            onSelected: (_) => setState(() {
+                              _editLinks[i] = (
+                                personId: _editLinks[i].personId,
+                                type: type,
+                                note: _editLinks[i].note,
+                              );
+                            }),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AiSpace.s1),
+                    _quietField(_editLinks[i].note, hint: '一句说明，例如最近一起做项目'),
+                  ],
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _addLinkRow,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('添加一个人'),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_links.isEmpty) return const SizedBox.shrink();
+    final shown = _links.take(8).toList();
+    return _profileCard(
+      title: '直接关系',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final link in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AiSpace.s1),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${link.displayName} · ${link.type}',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  if (link.note.isNotEmpty)
+                    Text(
+                      link.note,
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                ],
+              ),
+            ),
+          if (_links.length > shown.length)
+            Padding(
+              padding: const EdgeInsets.only(top: AiSpace.s1),
+              child: Text(
+                '还有 ${_links.length - shown.length} 条，只显示直接关系',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profileCard({required String title, required Widget child}) {    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(AiSpace.s2),
@@ -2391,10 +2743,6 @@ class _PersonPageState extends State<PersonPage>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-          if (subtitle != null) ...[
-            const SizedBox(height: 2),
-            Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(color: tokens.muted, height: 1.4)),
-          ],
           const SizedBox(height: AiSpace.s1),
           child,
         ],

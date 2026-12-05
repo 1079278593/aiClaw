@@ -26,6 +26,13 @@ import {
   setPersonAvatar,
 } from "../../people/media.js";
 import { isAutoOrganizeRunning } from "../../people/auto-organize.js";
+import {
+  deleteLinkBetween,
+  listLinks,
+  otherEnd,
+  PersonLinkError,
+  upsertLink,
+} from "../../people/links.js";
 import { createSession, listPersonSessions } from "../../session/index.js";
 import { parseRecognition, RECOGNIZE_PROMPT } from "../../people/recognize.js";
 import { readMultipart } from "../form.js";
@@ -37,6 +44,8 @@ const MAX_IMAGES = 20;
 export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }) => {
   const entryMatch = /^\/api\/people\/([A-Za-z0-9]+)\/entries\/([A-Za-z0-9]+)$/.exec(url.pathname);
   const entriesMatch = /^\/api\/people\/([A-Za-z0-9]+)\/entries$/.exec(url.pathname);
+  // 边的独立路由。`personMatch` 只认不带后缀的路径，必须单独匹配。
+  const linksMatch = /^\/api\/people\/([A-Za-z0-9]+)\/links$/.exec(url.pathname);
   const recognizeMatch = /^\/api\/people\/([A-Za-z0-9]+)\/recognize$/.exec(url.pathname);
   const sessionsMatch = /^\/api\/people\/([A-Za-z0-9]+)\/sessions$/.exec(url.pathname);
   const avatarMatch = /^\/api\/people\/([A-Za-z0-9]+)\/avatar$/.exec(url.pathname);
@@ -75,6 +84,7 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
         ...record,
         person: personForClient(record.person),
         organizing: isAutoOrganizeRunning(personMatch[1]),
+        links: await linksForClient(personMatch[1]),
       });
       return true;
     }
@@ -153,6 +163,34 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
       return true;
     }
 
+    if (linksMatch && req.method === "PUT") {
+      const body = await readJsonBody<{ personId?: string; relationType?: string; note?: string }>(req);
+      const other = `${body.personId ?? ""}`.trim();
+      if (!other) throw new PeopleError("没有指定对方", 400);
+      if (other === linksMatch[1]) throw new PeopleError("不能和自己建立关系", 400);
+      // 两端都必须是已有人物：否则关系卡上会出现一个打不开的空白名字。
+      await getPersonRecord(linksMatch[1]);
+      await getPersonRecord(other);
+      const link = await upsertLink({
+        personIdA: linksMatch[1],
+        personIdB: other,
+        relationType: `${body.relationType ?? ""}`,
+        note: body.note,
+      });
+      sendJson(res, { link, links: await linksForClient(linksMatch[1]) });
+      return true;
+    }
+
+    if (linksMatch && req.method === "DELETE") {
+      const body = await readJsonBody<{ personId?: string }>(req);
+      const other = `${body.personId ?? url.searchParams.get("personId") ?? ""}`.trim();
+      if (!other) throw new PeopleError("没有指定对方", 400);
+      const removed = await deleteLinkBetween(linksMatch[1], other);
+      if (!removed) throw new PeopleError("没有这条关系", 404);
+      sendJson(res, { ok: true, links: await linksForClient(linksMatch[1]) });
+      return true;
+    }
+
     if (entriesMatch && req.method === "GET") {
       const limit = Number(url.searchParams.get("limit") ?? "50");
       const page = pageEntries(await readEntries(entriesMatch[1]), url.searchParams.get("before") ?? undefined, Number.isFinite(limit) && limit > 0 ? limit : 50);
@@ -213,6 +251,11 @@ export const handlePeopleRoutes: RouteHandler = async ({ req, res, url, config }
     }
   } catch (error) {
     if (error instanceof PeopleError) {
+      sendJson(res, { error: error.message }, error.statusCode);
+      return true;
+    }
+    // 边表有自己的错误类型（避免和 store 形成模块环），同样按状态码回。
+    if (error instanceof PersonLinkError) {
       sendJson(res, { error: error.message }, error.statusCode);
       return true;
     }
@@ -281,4 +324,36 @@ async function recognizeImages(
     }
   }
   return { person: (await getPersonRecord(personId)).person, results };
+}
+
+/**
+ * 人物页/详情接口用的边视图：补上另一端的名字。
+ *
+ * 只读全表一次。名字读不到（另一端刚好被删）就留空串，不因此让整个页面失败。
+ */
+async function linksForClient(personId: string) {
+  const links = (await listLinks()).filter(
+    (link) => link.personIdA === personId || link.personIdB === personId,
+  );
+  const names = new Map<string, string>();
+  for (const link of links) {
+    const other = otherEnd(link, personId);
+    if (names.has(other)) continue;
+    try {
+      names.set(other, (await getPersonRecord(other)).person.name);
+    } catch {
+      names.set(other, "");
+    }
+  }
+  return links.map((link) => {
+    const peer = otherEnd(link, personId);
+    return {
+      id: link.id,
+      personId: peer,
+      name: names.get(peer) ?? "",
+      relationType: link.relationType,
+      note: link.note ?? "",
+      updatedAt: link.updatedAt,
+    };
+  });
 }

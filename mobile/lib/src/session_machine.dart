@@ -108,6 +108,26 @@ class SessionMachine {
     _emit();
   }
 
+  /// 人在候选条上点了一个人（plan_people_links §7）。
+  ///
+  /// 只清本地状态：下一轮发送时带上 [selectedFocusPersonId]，由服务端写进会话。
+  /// 这里**不**立即发消息——人可能只是先确认一下，接着自己写下一句。
+  void chooseMentionPerson(String personId) {
+    final runtime = current;
+    if (runtime == null) return;
+    runtime.selectedFocusPersonId = personId;
+    runtime.pendingMention = null;
+    _emit();
+  }
+
+  /// 关掉候选条而不选：这一轮就按「没有卡片」处理。
+  void dismissMentionChoice() {
+    final runtime = current;
+    if (runtime == null) return;
+    runtime.pendingMention = null;
+    _emit();
+  }
+
   /// 用户主动退出。未决权限发送拒绝。
   void logout() {
     for (final runtime in cache.values) {
@@ -220,6 +240,10 @@ class SessionMachine {
       case 'toolPermissionRequest':
         runtime.pendingPermission = event;
         if (runtime == current) permissionVisible = true;
+      case 'personMentionChoice':
+        // 只记事件本身：界面拿 candidates 直接渲染。没有 `_acceptStream` 之外的
+        // 副作用，因为这一轮回答照常继续。
+        runtime.pendingMention = event;
       case 'chatEnd':
         if (event['fullResponse'] is String) {
           assistant?.text = event['fullResponse'] as String;
@@ -278,6 +302,11 @@ class SessionRuntime {
   int lastSequence = 0;
   final List<Map<String, Object?>> pendingEvents = [];
   Map<String, Object?>? pendingPermission;
+  /// 这句话点名了多个人，等人指定一个（plan_people_links §7）。
+  ///
+  /// 与 [pendingPermission] 分开：那个不答就不执行，这个不答也不影响这一轮回答，
+  /// 只是下一轮少一张卡片。所以界面可以放在输入框上方，不抢焦点。
+  Map<String, Object?>? pendingMention;
   String? errorMessage;
   String? title;
   String? lastProvider;
@@ -285,4 +314,7 @@ class SessionRuntime {
   String? lastThinkingEffort;
   /// 本会话勾选的领域（plan_experts §4）。名单以服务端为准，界面上不写死。
   List<String>? experts;
+  /// 人在候选条上选定的人。下一次发送时随 `chatMessage` 带给服务端，
+  /// 之后由服务端记在会话上（plan_people_links §7）。
+  String? selectedFocusPersonId;
 }

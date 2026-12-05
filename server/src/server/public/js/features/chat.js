@@ -11,6 +11,7 @@ export function createChatFeature({
   streaming,
   pickers,
   permissions,
+  mentionChoice,
   documents,
   actions,
 }) {
@@ -92,6 +93,8 @@ export function createChatFeature({
     scrollRoundAnchorToTop();
     state.currentSessionMessageCount++;
     state.pendingSubmission = { content, images };
+    // 发下一条了：上一条的候选提示不再成立（plan_people_links §7）。
+    mentionChoice?.clear();
     socket.send({
       type: "chatMessage",
       sessionId: state.currentSessionId,
@@ -104,6 +107,7 @@ export function createChatFeature({
         ? {
             threadPath: `people/${person.id}`,
             ...(captureJob ? { captureJob } : {}),
+            ...(person.focusPersonId ? { focusPersonId: person.focusPersonId } : {}),
             ...previewContext,
           }
         : previewContext),
@@ -308,6 +312,11 @@ export function createChatFeature({
     }
     if (message.type === "error" && message.sessionId && message.sessionId !== state.currentSessionId) {
       updateBackgroundSession(message);
+      return;
+    }
+    // 候选条只属于当前会话：别的会话里的点击会被 reject 服务端早已结束的那一轮。
+    if (message.type === "personMentionChoice") {
+      if (message.sessionId === state.currentSessionId) mentionChoice.show(message);
       return;
     }
     if (scopedTypes.includes(message.type) && !acceptStreamEvent(message)) return;

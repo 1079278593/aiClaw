@@ -275,6 +275,7 @@ Map<String, Object?> chatMessagePayload({
   String? selectedPreviewText,
   String? threadPath,
   String? captureJob,
+  String? focusPersonId,
 }) {
   final payload = <String, Object?>{
     'type': 'chatMessage',
@@ -291,5 +292,9 @@ Map<String, Object?> chatMessagePayload({
   }
   if (threadPath != null && threadPath.isNotEmpty) payload['threadPath'] = threadPath;
   if (captureJob != null && captureJob.isNotEmpty) payload['captureJob'] = captureJob;
+  // 上一轮「这句话提到的人」选的是谁（plan_people_links §7）。
+  if (focusPersonId != null && focusPersonId.isNotEmpty) {
+    payload['focusPersonId'] = focusPersonId;
+  }
   return payload;
 }

@@ -156,6 +156,9 @@ export async function updateBasicSection(
   const { writeFileAtomic } = await import("../atomic.js");
   const text = replaceBasicSection(renamed, renderBasicSection(next));
   await writeFileAtomic(file, text.endsWith("\n") ? text : `${text}\n`);
+  // 称呼、昵称、简称是对话匹配的键，改完要让内存索引跟上。
+  const { refreshLabel } = await import("./labels.js");
+  await refreshLabel(id, userDataDir);
 }
 
 /** 与 `profile.ts` 的 `replaceUneditedName` 同义，避免循环引用时重复 import。 */

@@ -88,7 +88,11 @@ src/
 ├── people/               # 人物资料（people/ 顶层目录）
 │   ├── store.ts          # 档案 / 原文 / 摘要 / 当前判断
 │   ├── profile.ts        # 档案行数与「砍半」保护
-│   └── context.ts        # 对话上下文注入
+│   ├── context.ts        # 对话上下文注入
+│   ├── links.ts          # 人—人边表（people/links.json 的读写与规范化）
+│   ├── labels.ts         # 称呼索引（纯内存，写入口刷新，不落盘）
+│   ├── mention.ts        # 这一轮输入点名了谁、拼注入了那几行
+│   ├── summary.ts        # 只读工具 get_person_summary（人物轮按需注册）
 ├── llm/                  # LLM provider layer
 │   ├── index.ts          # createProvider() factory
 │   ├── types.ts          # LLMProvider interface, CompletionOptions, UsageRecord
@@ -147,7 +151,8 @@ $AICLAW_DATA_DIR/
 │   └── inbox/
 │       └── _index.md
 ├── people/                              # 人物资料（AI 可维护区，不放 _index.md）
-│   └── <id>/{meta.json,entries.jsonl,profile.md,digest.md}
+│   ├── links.json                       # 人—人边表：两端 id + 类型 + 一句说明（两人共用一行）
+│   └── <id>/{meta.json,entries.jsonl,profile.md,digest.md,current.md}
 ├── distill/                             # 蒸馏摘要（AI 可写，文档浏览器只读查看）
 ├── pending/                             # 提案区
 │   ├── <proposalId>/{meta.json, base.md, proposed.md}

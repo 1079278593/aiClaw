@@ -39,6 +39,7 @@ function createMetadataMessage(session: Session): Message {
       ...(session.personId ? { personId: session.personId } : {}),
       ...(session.fold ? { fold: true } : {}),
       ...(session.experts?.length ? { experts: session.experts } : {}),
+      ...(session.focusPersonId ? { focusPersonId: session.focusPersonId } : {}),
     },
   };
 }
@@ -84,6 +85,7 @@ export async function loadSession(sessionId: string, userDataDir?: string): Prom
     personId?: string;
     fold?: boolean;
     experts?: string[];
+    focusPersonId?: string;
   } | null = null;
 
   for (const line of lines) {
@@ -101,6 +103,9 @@ export async function loadSession(sessionId: string, userDataDir?: string): Prom
           fold: msg.metadata?.fold === true ? true : undefined,
           // 读路径也要收敛：jsonl 是人可改的，写进去的字段不保证合法（plan_experts §4）。
           experts: normalizeExpertIds(msg.metadata?.experts),
+          focusPersonId: typeof msg.metadata?.focusPersonId === "string" && /^[A-Za-z0-9]+$/.test(msg.metadata.focusPersonId)
+            ? msg.metadata.focusPersonId
+            : undefined,
         };
       } else {
         messages.push(msg);
@@ -124,6 +129,7 @@ export async function loadSession(sessionId: string, userDataDir?: string): Prom
     personId: sessionMeta?.personId,
     fold: sessionMeta?.fold,
     experts: sessionMeta?.experts,
+    focusPersonId: sessionMeta?.focusPersonId,
   };
 }
 
@@ -185,6 +191,27 @@ export async function setSessionFold(sessionId: string, fold: boolean, userDataD
   const next = fold ? true : undefined;
   if (session.fold === next) return session;
   session.fold = next;
+  session.updatedAt = new Date().toISOString();
+  await saveSession(session, userDataDir);
+  return session;
+}
+
+/**
+ * 设置这条会话「提到的人」中被明确选定的那一个（阶段 2）。
+ *
+ * `undefined` 表示清空。只记 id，不记名字：名字的唯一真相是 `profile.md`，
+ * 抄一份进会话就会改名后不一致。人物被删时这里留着一个读不到的 id，
+ * 装配时会退化成「没有选定」，不报错。
+ */
+export async function setSessionFocusPerson(
+  sessionId: string,
+  personId: string | undefined,
+  userDataDir?: string,
+): Promise<Session> {
+  const session = await loadSession(sessionId, userDataDir);
+  const next = personId && /^[A-Za-z0-9]+$/.test(personId) ? personId : undefined;
+  if (session.focusPersonId === next) return session;
+  session.focusPersonId = next;
   session.updatedAt = new Date().toISOString();
   await saveSession(session, userDataDir);
   return session;

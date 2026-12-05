@@ -78,6 +78,14 @@ export interface ChatOptions {
    * 领域规矩去写简报（plan_experts §3）。
    */
   organizing?: boolean;
+  /**
+   * 只对这一轮注册的工具（阶段 2，`plan_people_links §7`）。
+   *
+   * `get_person_summary` 只在人物会话里可用：放进全局注册表等于让普通聊天
+   * 也能按 id 读任何人物档案，等于把人资料库开成公开读。这里按轮注入，
+   * 用完即弃，注册表本身不变。
+   */
+  extraTools?: ToolDefinition[];
 }
 
 interface ChatRunSettings {
@@ -978,7 +986,7 @@ export async function chat(
 
   logger.debug("Sending chat to LLM", { sessionId, messageCount: messagesForContext.length });
   const provider = createProvider(run.providerName);
-  const tools = options.omitTools ? [] : getTools();
+  const tools = options.omitTools ? [] : [...getTools(), ...(options.extraTools ?? [])];
   const llmOptions: CompletionOptions = {
     model: run.model,
     baseUrl: run.baseUrl,
@@ -1114,7 +1122,7 @@ export async function* chatStream(
   logger.debug("Sending streaming chat to LLM", { sessionId, messageCount: messagesForContext.length });
   await addMessage(sessionId, userMessage);
   const provider = createProvider(run.providerName);
-  const tools = options.omitTools ? [] : getTools();
+  const tools = options.omitTools ? [] : [...getTools(), ...(options.extraTools ?? [])];
   const llmOptions: CompletionOptions = {
     model: run.model,
     baseUrl: run.baseUrl,

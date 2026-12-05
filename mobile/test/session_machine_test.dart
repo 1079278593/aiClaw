@@ -275,4 +275,80 @@ void main() {
       ['keep', 'just-sent'],
     );
   });
+
+  group('这句话提到的人（阶段 2）', () {
+    Map<String, Object?> mentionChoice(String sessionId, String runId, int sequence) => {
+      'type': 'personMentionChoice',
+      'sessionId': sessionId,
+      'runId': runId,
+      'sequence': sequence,
+      'labels': ['小雨'],
+      'candidates': [
+        {'personId': 'p1', 'name': '林雨', 'relation': '同事', 'linkType': '朋友'},
+        {'personId': 'p2', 'name': '苏小满', 'relation': '', 'linkType': ''},
+      ],
+    };
+
+    SessionMachine streaming(String sessionId) {
+      final machine = SessionMachine();
+      machine.selectSession(sessionId);
+      machine.onServerMessage(loaded(machine.sessionLoadRequestId!, sessionId, []));
+      machine.onServerMessage({
+        'type': 'chatStart',
+        'sessionId': sessionId,
+        'runId': 'r1',
+        'sequence': 1,
+      });
+      return machine;
+    }
+
+    test('收到候选后挂在运行时上，选人后记下并收起提示', () {
+      final machine = streaming('A');
+      machine.onServerMessage(mentionChoice('A', 'r1', 2));
+      expect(machine.current?.pendingMention?['candidates'], hasLength(2));
+
+      machine.chooseMentionPerson('p1');
+      expect(machine.current?.pendingMention, isNull);
+      // 选择不立即发消息：人可能只是先确认，接着自己写下一句。
+      expect(machine.current?.selectedFocusPersonId, 'p1');
+      expect(
+        machine.outbound.where((message) => message['type'] == 'chatMessage'),
+        isEmpty,
+      );
+    });
+
+    test('选过的 id 会随下一条 chatMessage 一起带出去', () {
+      final machine = streaming('A');
+      machine.onServerMessage(mentionChoice('A', 'r1', 2));
+      machine.chooseMentionPerson('p2');
+      final payload = chatMessagePayload(
+        sessionId: 'A',
+        content: '他说他老婆下周回来',
+        provider: 'x',
+        model: 'm',
+        thinkingEffort: 'off',
+        focusPersonId: machine.current?.selectedFocusPersonId,
+      );
+      expect(payload['focusPersonId'], 'p2');
+    });
+
+    test('关掉提示不会记人', () {
+      final machine = streaming('A');
+      machine.onServerMessage(mentionChoice('A', 'r1', 2));
+      machine.dismissMentionChoice();
+      expect(machine.current?.pendingMention, isNull);
+      expect(machine.current?.selectedFocusPersonId, isNull);
+    });
+
+    test('别的会话的候选不会串到当前会话', () {
+      final machine = streaming('A');
+      machine.onServerMessage(mentionChoice('B', 'r9', 2));
+      expect(machine.current?.pendingMention, isNull);
+      // 后台会话的候选先排队，切回去才应用（与其它流事件同一套规则）。
+      expect(
+        machine.runtimeOf('B').pendingEvents.map((event) => event['type']),
+        contains('personMentionChoice'),
+      );
+    });
+  });
 }

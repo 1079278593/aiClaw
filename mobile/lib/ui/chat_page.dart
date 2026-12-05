@@ -534,6 +534,9 @@ class _ChatPageState extends State<ChatPage> {
                   if (machine.permissionVisible &&
                       machine.currentSessionId == widget.sessionId)
                     _PermissionBar(controller: widget.controller),
+                  if (machine.currentSessionId == widget.sessionId &&
+                      machine.current?.pendingMention != null)
+                    _MentionChoiceBar(controller: widget.controller),
                   // 「回到最新」浮在消息区右下角，只在用户自己翻走了以后出现。
                   // 生成中它是「我认了，继续看新内容」的唯一出口，比让用户
                   // 一路滑到底去重新贴底更明确。
@@ -1530,6 +1533,75 @@ class _PermissionBar extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _MentionChoiceBar extends StatelessWidget {
+  const _MentionChoiceBar({required this.controller});
+  final AppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final machine = controller.machine;
+    final pending = machine.current?.pendingMention;
+    final candidates = (pending?['candidates'] as List?) ?? const [];
+    if (candidates.isEmpty) return const SizedBox.shrink();
+    final labels = (pending?['labels'] as List?)?.whereType<String>().toList() ?? const <String>[];
+    final theme = Theme.of(context);
+    final muted = AiTokens.of(context).muted;
+    return Material(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AiSpace.s3, AiSpace.s2, AiSpace.s3, AiSpace.s2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    labels.isEmpty ? '这句话提到的是谁？' : '你提到的「${labels.join("、")}」是谁？',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '不用了',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.close, size: 18, color: muted),
+                  onPressed: machine.dismissMentionChoice,
+                ),
+              ],
+            ),
+            const SizedBox(height: AiSpace.s1),
+            Wrap(
+              spacing: AiSpace.s2,
+              runSpacing: AiSpace.s1,
+              children: [
+                for (final raw in candidates)
+                  if (raw is Map)
+                    ActionChip(
+                      // 与当前人有关系的排前面，并在标签上标出来：多数情况下
+                      // 人想说的就是那一个，标出来能少点错。
+                      label: Text(_candidateLabel(raw)),
+                      onPressed: () =>
+                          machine.chooseMentionPerson('${raw['personId']}'),
+                    ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _candidateLabel(Map raw) {
+    final name = '${raw['name'] ?? ''}';
+    final relation = '${raw['relation'] ?? ''}'.trim();
+    final linkType = '${raw['linkType'] ?? ''}'.trim();
+    final note = linkType.isNotEmpty ? linkType : relation;
+    return note.isEmpty ? name : '$name（$note）';
   }
 }
 
