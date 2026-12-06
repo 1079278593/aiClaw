@@ -319,6 +319,75 @@ export async function rebuildOverview(options: {
   return content;
 }
 
+/**
+ * 目录或文件改名后，把蒸馏摘要「来源」里指向旧路径的行换掉。
+ *
+ * 起源：把 `认知` 改名成 `最近想法` 之后，`distill/**` 里那些摘要的「来源」
+ * 仍写着 `reflections/认知/x.md`。`scanStaleSummaries` 每次 stat 都失败，
+ * 摘要因此永久停在「有 1 个来源已不存在」，而重新生成又会把旧路径再写一遍
+ * （来源来自摘要自己）——不改这里就永远修不好。
+ *
+ * 只动**带头的系统摘要**，并且只换整行匹配的路径；正文其他内容一律不碰。
+ * 失败不抛：蒸馏是缓存，改名不该因为缓存修不好而失败。
+ */
+export async function rewriteDistillSources(
+  options: {
+    fromPrefix: string;
+    toPrefix: string;
+    userDataDir?: string;
+  },
+): Promise<number> {
+  const from = options.fromPrefix.replaceAll("\\", "/").replace(/\/+$/, "");
+  const to = options.toPrefix.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (!from || !to || from === to) return 0;
+  let changed = 0;
+  for (const scope of DISTILL_SCOPES) {
+    const root = path.join(distillRoot(options.userDataDir), scope);
+    for (const abs of await listSummaries(root)) {
+      const content = await readText(abs);
+      if (!content) continue;
+      const doc = parseDistillDoc(content);
+      if (!doc.id) continue;
+      const next = rewriteSourcePaths(doc.body, from, to);
+      if (next === doc.body) continue;
+      const updated = renderDistillDoc(doc.id, doc.refreshed ?? new Date().toISOString(), next);
+      await writeDistill(
+        scope,
+        path.relative(root, abs).replaceAll("\\", "/"),
+        updated,
+        { userDataDir: options.userDataDir, archive: true },
+      ).then(() => { changed += 1; }).catch(() => undefined);
+    }
+  }
+  if (changed > 0) {
+    await rebuildOverview({ userDataDir: options.userDataDir }).catch(() => undefined);
+  }
+  return changed;
+}
+
+/** 把「来源」小节里 `- <fromPrefix>/...` 的行替换成新前缀。 */
+function rewriteSourcePaths(body: string, fromPrefix: string, toPrefix: string): string {
+  const lines = body.split("\n");
+  let inSources = false;
+  let touched = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (/^##\s*来源\s*$/.test(trimmed)) {
+      inSources = true;
+      continue;
+    }
+    if (!inSources) continue;
+    if (trimmed.startsWith("##")) break;
+    if (!trimmed.startsWith("-")) continue;
+    const value = trimmed.replace(/^-\s*/, "").replace(/`/g, "").trim();
+    if (!value.startsWith(`${fromPrefix}/`)) continue;
+    const rest = value.slice(fromPrefix.length);
+    lines[i] = `- ${toPrefix}${rest}`;
+    touched = true;
+  }
+  return touched ? lines.join("\n") : body;
+}
+
 /** 递归列出某子树下的 `.md` 文件（跳过 `_archive` 与隐藏目录）。 */
 export async function listSummaries(root: string): Promise<string[]> {
   const out: string[] = [];

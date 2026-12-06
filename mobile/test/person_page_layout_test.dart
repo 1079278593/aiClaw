@@ -210,35 +210,121 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('从右边缘往左滑能直接拉出抽屉', (tester) async {
+  /// 当前停在哪一页：顶栏按钮写着资料页的名字，对话页只留一个图标。
+  String currentPane(WidgetTester tester) {
+    for (final label in const ['档案', '摘要', '原文']) {
+      if (find.widgetWithText(TextButton, label).evaluate().isNotEmpty) return label;
+    }
+    if (find.byIcon(Icons.forum_outlined).evaluate().isNotEmpty) return '对话';
+    return '未知';
+  }
+
+  /// 在右边缘那一条里横向甩一下。`dx` 负数往左（下一格），正数往右（上一格）。
+  ///
+  /// 起手点离右边缘 45，落在 56 的热区里；页面中间不接横向拖拽（那里要留给选词）。
+  /// 不用 `pumpAndSettle`：对话页在测试环境里连不上服务端，顶栏下面挂着一条
+  /// 永不停止的进度条，settle 永远等不完。
+  Future<void> swipe(WidgetTester tester, double dx) async {
+    final x = tester.view.physicalSize.width - 45;
+    await tester.flingFrom(Offset(x, 400), Offset(dx, 0), 800);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  testWidgets('侧滑按「档案 → 对话 → 摘要 → 原文 → 档案」循环', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
 
-    expect(find.text('新建对话'), findsNothing);
-    // 起点离右边缘 45，比 Material 自带的 20 边缘区宽，验证自定义热区真的生效。
-    // 方向是从右侧往左划入，和 iOS 返回手势（左边缘往右划）正好相反。
+    // 进来先停在档案：这是整理后的结论，比原文先看。
+    expect(currentPane(tester), '档案');
+
+    // 第一次左滑去对话，并默认落在最近那条会话上，不用先去抽屉挑一条。
+    await swipe(tester, -260);
+    expect(currentPane(tester), '对话');
+    expect(find.text('很长的对话名称用来挤压窄屏布局'), findsWidgets,
+        reason: '侧滑进对话页应默认选中第一条会话');
+
+    // 再左滑：摘要；再左滑：原文；再左滑绕回档案。
+    await swipe(tester, -260);
+    expect(currentPane(tester), '摘要');
+    await swipe(tester, -260);
+    expect(currentPane(tester), '原文');
+    await swipe(tester, -260);
+    expect(currentPane(tester), '档案');
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('右滑往回退一格，档案右滑绕到原文', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    await swipe(tester, 260);
+    expect(currentPane(tester), '原文', reason: '档案的上一格是绕回去的原文');
+
+    await swipe(tester, 260);
+    expect(currentPane(tester), '摘要');
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('右边缘左滑不再拉抽屉，改成翻页；抽屉只从顶栏按钮进', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 原来这里是从右边缘左滑拉抽屉。现在同一个手势是「下一格」。
     await tester.flingFrom(
       Offset(tester.view.physicalSize.width - 45, 200),
       const Offset(-300, 0),
       900,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('新建对话'), findsOneWidget, reason: '从右边缘左滑应唤起抽屉');
+    expect(find.text('新建对话'), findsNothing, reason: '右边缘左滑不该再弹抽屉');
+    expect(currentPane(tester), '对话', reason: '右边缘左滑现在等于翻到下一格');
+
+    // 抽屉仍在，只是入口只剩顶栏那个按钮。
+    await _openDrawer(tester, pane: '对话');
+    expect(find.text('新建对话'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('从左边缘往右划不会误开抽屉', (tester) async {
+  testWidgets('左边缘右滑留给系统的返回，不翻页', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);
 
-    // 这是系统的「返回」手势方向，不能拿来开右侧抽屉。
+    // 这是 iOS 的「返回上一页」起手位置。侧滑换页只认右边缘，左边这里不接。
     await tester.flingFrom(const Offset(20, 200), const Offset(300, 0), 900);
     await tester.pumpAndSettle();
 
-    expect(find.text('新建对话'), findsNothing, reason: '左边缘右划是返回，不该开抽屉');
+    expect(currentPane(tester), '档案', reason: '左边缘右划是返回，不该翻页');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('页面中间的横向拖动不被当成翻页（那里要留给选词）', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    await tester.flingFrom(const Offset(200, 400), const Offset(-260, 0), 800);
+    await tester.pumpAndSettle();
+
+    expect(currentPane(tester), '档案', reason: '正文里横向拖是选词，不该换页');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('纵向滚动不会被当成翻页', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    final x = tester.view.physicalSize.width - 30;
+    await tester.flingFrom(Offset(x, 600), const Offset(0, -260), 800);
+    await tester.pumpAndSettle();
+
+    expect(currentPane(tester), '档案', reason: '上下滚动不该换页');
+    expect(tester.takeException(), isNull);
+  });
+
 
   testWidgets('抽屉是三段：对话列表 / 新建+segment / 自动整理', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';

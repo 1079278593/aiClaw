@@ -4,6 +4,8 @@ import path from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { BRAND_SLUG } from "../brand.js";
+import { parseDistillDoc, parseSources, renderDistillDoc } from "../distill/format.js";
+import { writeDistill } from "../distill/store.js";
 import {
   assetsDirRelative,
   deleteReflectionMedia,
@@ -463,6 +465,44 @@ describe("reflections store", () => {
     await expect(access(path.join(dir, "reflections", "主题B"))).rejects.toBeTruthy();
     expect(await listReflections({ userDataDir: dir })).toHaveLength(0);
     expect(created.path).toBe("reflections/主题A/散步.md");
+  });
+
+  it("renames folder and rewrites distill sources so summaries do not stay permanently stale", async () => {
+    const dir = await setup();
+    const note = await createReflection({
+      title: "散步",
+      body: "正文",
+      folder: "认知",
+      userDataDir: dir,
+    });
+    const body = `# 关于散步\n\n## 摘要\n\n走路让人清醒。\n\n## 来源\n\n- ${note.path}`;
+    await writeDistill(
+      "reflections",
+      "散步主题.md",
+      renderDistillDoc("dst-1", "2026-12-01T00:00:00.000Z", body),
+      { userDataDir: dir },
+    );
+
+    await renameReflectionFolder({ path: "reflections/认知", name: "最近想法", userDataDir: dir });
+
+    const raw = await readFile(path.join(dir, "distill", "reflections", "散步主题.md"), "utf-8");
+    expect(parseSources(parseDistillDoc(raw).body)).toEqual(["reflections/最近想法/散步.md"]);
+    // 摘要本身还留着：改名不该把缓存删掉，只该把指向修好。
+    expect(parseDistillDoc(raw).id).toBe("dst-1");
+  });
+
+  it("renames a folder whose name only changes letter case", async () => {
+    // macOS / Windows 的默认文件系统不区分大小写：`stat` 查到的其实是自己，
+    // 以前会被误判成「已存在同名文件夹」。
+    const dir = await setup();
+    await mkdirReflection("Reading", dir);
+    const renamed = await renameReflectionFolder({
+      path: "reflections/Reading",
+      name: "reading",
+      userDataDir: dir,
+    });
+    expect(renamed.path).toBe("reflections/reading");
+    expect(await readdir(path.join(dir, "reflections"))).toContain("reading");
   });
 
   it("refuses to delete or rename inbox: it is rebuilt on every read", async () => {

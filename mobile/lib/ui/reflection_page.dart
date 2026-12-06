@@ -39,7 +39,13 @@ class _ReflectionPageState extends State<ReflectionPage> {
   final _title = TextEditingController();
   final _body = TextEditingController();
   final _titleFocus = FocusNode();
-  final _bodyFocus = FocusNode();
+  /// 正文每一段文字自己的焦点节点。
+  ///
+  /// 以前只有第一段拿到显式 `FocusNode`，其余交给 `TextField` 内部创建。片段
+  /// 数量一变（删掉一张图、插入一条录音），子节点按位置重排，内部节点头就跟着
+  /// 错位，键盘会在「删完附件」这一下直接掉下去。节点由页面持有、按段的下标
+  /// 对齐，重排后焦点还在原来那一段上。
+  final List<FocusNode> _pieceFocusNodes = [];
   final _recorder = AudioRecorder();
   final _player = AudioPlayer();
   final _picker = ImagePicker();
@@ -61,6 +67,25 @@ class _ReflectionPageState extends State<ReflectionPage> {
   List<ReflectionPiece> _pieces = [ReflectionPiece.text('')];
   List<TextEditingController> _pieceControllers = [];
   int _pieceKey = 0;
+
+  /// 附件右侧那个看不见的字符位。
+  ///
+  /// 备忘录里图片/录音是 `NSTextAttachment`，在文字流里占一个字符位，
+  /// 所以「光标放在附件右边按删除」能删掉它。Flutter 的软键盘没有这个概念：
+  /// iOS 的 `deleteBackward` 只在输入框非空且光标不在 0 时才发编辑事件
+  /// （flutter/flutter#191015），光标正好卡在附件后面时，按删除什么都不会发生。
+  ///
+  /// 折中办法是给「紧跟在附件后面的那段文字」开头补一个零宽空格：它在视觉上
+  /// 不存在，但在文字流里是一个真字符，删除键能吃掉它，于是我们能收到一次
+  /// 文本变更，用它等价地表示「用户删到了附件边界」。存盘前一律去掉。
+  static const _sentinel = '\u200b';
+
+  /// 已经「被删除键选中」的附件（存 raw，片段重排后仍能对上），等第二次删除。
+  String? _armedAttachment;
+  Timer? _armedReset;
+  bool _restoringSentinel = false;
+  /// 每段文字上一次的控制器内容，用来判断「这次是不是正好删掉了占位字符」。
+  List<String> _lastTexts = [];
   final Map<String, String> _localAudio = {};
   final Map<String, Duration> _audioDuration = {};
   final Map<String, Uint8List> _imageBytes = {};
@@ -78,7 +103,6 @@ class _ReflectionPageState extends State<ReflectionPage> {
     _title.addListener(_onEdited);
     _body.addListener(_onEdited);
     _titleFocus.addListener(_onFocusChanged);
-    _bodyFocus.addListener(_onFocusChanged);
     _playerSub = _player.playerStateStream.listen((_) {
       if (mounted) setState(() {});
     });
@@ -91,28 +115,42 @@ class _ReflectionPageState extends State<ReflectionPage> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _armedReset?.cancel();
     _playerSub?.cancel();
     _title.removeListener(_onEdited);
     _body.removeListener(_onEdited);
     _titleFocus.removeListener(_onFocusChanged);
-    _bodyFocus.removeListener(_onFocusChanged);
     for (final controller in _pieceControllers) {
       controller.dispose();
+    }
+    for (final node in _pieceFocusNodes) {
+      node.dispose();
     }
     unawaited(_recorder.dispose());
     unawaited(_player.dispose());
     _title.dispose();
     _body.dispose();
     _titleFocus.dispose();
-    _bodyFocus.dispose();
     super.dispose();
   }
 
   /// 正文里还有没有光标。用它决定顶栏显示「完成」还是「拿去问」。
   var _editing = false;
 
+  /// 正文第一段的焦点节点。其余段落由 [_focusNodeAt] 按需创建。
+  FocusNode get _bodyFocus => _focusNodeAt(0);
+
+  FocusNode _focusNodeAt(int index) {
+    while (_pieceFocusNodes.length <= index) {
+      final node = FocusNode();
+      node.addListener(_onFocusChanged);
+      _pieceFocusNodes.add(node);
+    }
+    return _pieceFocusNodes[index];
+  }
+
   void _onFocusChanged() {
-    final editing = _titleFocus.hasFocus || _bodyFocus.hasFocus;
+    final editing = _titleFocus.hasFocus || _pieceFocusNodes.any((node) => node.hasFocus);
     if (editing == _editing) return;
     if (mounted) setState(() => _editing = editing);
   }
@@ -128,7 +166,9 @@ class _ReflectionPageState extends State<ReflectionPage> {
   /// 3. 键盘上方那个「完成」（`TextInputAction.done`）。
   void _dismissKeyboard() {
     _titleFocus.unfocus();
-    _bodyFocus.unfocus();
+    for (final node in _pieceFocusNodes) {
+      node.unfocus();
+    }
   }
 
   void _onEdited() {
@@ -298,25 +338,27 @@ class _ReflectionPageState extends State<ReflectionPage> {
     final next = splitReflectionBody(_body.text);
     final key = reflectionPiecesKey(next);
     _pieces = next;
-    final textCount = next.where((piece) => piece.kind == 'text').length;
-    if (key == _pieceKey && _pieceControllers.length == textCount) {
-      var index = 0;
-      for (final piece in next.where((piece) => piece.kind == 'text')) {
-        if (index < _pieceControllers.length &&
-            _pieceControllers[index].text != piece.text) {
-          _pieceControllers[index].text = piece.text;
+    final textPieces = next.where((piece) => piece.kind == 'text').toList();
+    if (key == _pieceKey && _pieceControllers.length == textPieces.length) {
+      for (var index = 0; index < textPieces.length; index++) {
+        final desired = _controllerTextFor(index, textPieces[index]);
+        final current = _pieceControllers[index].text;
+        if (_stripSentinel(current) != _stripSentinel(desired)) {
+          _setControllerText(_pieceControllers[index], desired);
         }
-        index += 1;
+        _lastTexts[index] = _pieceControllers[index].text;
       }
       return;
     }
     final retired = _pieceControllers;
     _pieceKey = key;
     _pieceControllers = [];
-    for (final piece in next.where((piece) => piece.kind == 'text')) {
-      final controller = TextEditingController(text: piece.text);
+    _lastTexts = [];
+    for (var index = 0; index < textPieces.length; index++) {
+      final controller = TextEditingController(text: _controllerTextFor(index, textPieces[index]));
       controller.addListener(() => _onPieceText(controller));
       _pieceControllers.add(controller);
+      _lastTexts.add(controller.text);
     }
     for (final piece in next.where((piece) => piece.kind == 'audio')) {
       unawaited(_ensureDuration(piece));
@@ -332,6 +374,44 @@ class _ReflectionPageState extends State<ReflectionPage> {
     });
   }
 
+  /// 第 [textIndex] 段文字前面紧挨着的那张附件。没有就是 null。
+  ///
+  /// 只有紧贴附件的那一段文字才需要占位字符，别处不要动，否则每一段都多一个
+  /// 光标位，正文的换行与缩进就会凭空变样。
+  ReflectionPiece? _attachmentBefore(int textIndex) {
+    var seen = 0;
+    ReflectionPiece? previous;
+    for (final piece in _pieces) {
+      if (piece.kind == 'text') {
+        if (seen == textIndex) {
+          return previous != null && previous.kind != 'text' ? previous : null;
+        }
+        seen += 1;
+      }
+      previous = piece;
+    }
+    return null;
+  }
+
+  /// 控制器里应该放什么：需要挡删除键的那一段，前面补一个零宽空格。
+  String _controllerTextFor(int textIndex, ReflectionPiece piece) {
+    final text = _stripSentinel(piece.text);
+    if (_attachmentBefore(textIndex) == null) return text;
+    return '$_sentinel$text';
+  }
+
+  static String _stripSentinel(String raw) =>
+      raw.startsWith(_sentinel) ? raw.substring(1) : raw;
+
+  void _setControllerText(TextEditingController controller, String text) {
+    _restoringSentinel = true;
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _restoringSentinel = false;
+  }
+
   void _syncBodyFromPieceControllers() {
     if (_pieceControllers.isEmpty) return;
     var textIndex = 0;
@@ -344,7 +424,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       final controller =
           textIndex < _pieceControllers.length ? _pieceControllers[textIndex] : null;
       textIndex += 1;
-      next.add(controller != null ? piece.withText(controller.text) : piece);
+      next.add(controller != null ? piece.withText(_stripSentinel(controller.text)) : piece);
     }
     _pieces = next;
     final composed = composeReflectionBody(next);
@@ -357,6 +437,88 @@ class _ReflectionPageState extends State<ReflectionPage> {
 
   void _onPieceText(TextEditingController controller) {
     if (!_pieceControllers.contains(controller)) return;
+    if (_restoringSentinel) return;
+    final index = _pieceControllers.indexOf(controller);
+    final raw = controller.text;
+    final before = index < _lastTexts.length ? _lastTexts[index] : '';
+    if (raw == before) {
+      // 文字没变，只是光标动了。段首那一格让给占位字符，见 `_nudgeCaret`。
+      _nudgeCaret(controller);
+      return;
+    }
+    _lastTexts[index] = raw;
+    final preceding = _attachmentBefore(index);
+
+    // 占位字符被吃掉了 = 删除键按到了附件边界。
+    // 只认「正好少一个字符、且少的是开头那个」这一种，整段选中删除不算。
+    if (preceding != null && before.startsWith(_sentinel) && raw == before.substring(1)) {
+      final armed = _armedAttachment;
+      if (armed != null && armed == preceding.raw) {
+        // 第二次：真的删掉，与备忘录「再次点删除才移除」一致。
+        _clearArmed();
+        _removeAttachment(preceding);
+        return;
+      }
+      _armAttachment(preceding);
+      _restoreSentinel(index, controller, raw);
+      _onPieceTextChanged();
+      return;
+    }
+
+    if (_armedAttachment != null) _clearArmed();
+    // 整段清空、选中删除、或输入法组词期间，占位字符也可能一起没了：补回去，
+    // 否则这一段从此再也接不到「删到边界」这一下。组词中不能动文本（会把候选
+    // 打断），所以等这一轮输入落定后再补。
+    if (preceding != null && !raw.startsWith(_sentinel)) {
+      if (controller.value.composing.isValid) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _restoringSentinel) return;
+          if (!_pieceControllers.contains(controller)) return;
+          if (controller.value.composing.isValid) return;
+          if (controller.text.startsWith(_sentinel)) return;
+          if (_attachmentBefore(_pieceControllers.indexOf(controller)) == null) return;
+          _restoreSentinel(
+            _pieceControllers.indexOf(controller),
+            controller,
+            controller.text,
+          );
+        });
+      } else {
+        _restoreSentinel(index, controller, raw);
+      }
+    }
+    _onPieceTextChanged();
+  }
+
+  /// 光标落在段首时往右挪一格，站到占位字符后面。
+  ///
+  /// 零宽空格不占视觉位置，所以往后挪一格，看起来什么也没变（它仍在第一个
+  /// 可见字符之前）；但光标在它前面按删除，iOS 什么都不会发生（偏移 0 没有
+  /// 可删的字符）。挪过去以后，这一下删除正好落在占位字符上，等同于「删到了
+  /// 附件边界」。
+  void _nudgeCaret(TextEditingController controller) {
+    if (!controller.text.startsWith(_sentinel)) return;
+    final selection = controller.selection;
+    if (!selection.isValid || !selection.isCollapsed) return;
+    if (selection.baseOffset != 0) return;
+    controller.selection = const TextSelection.collapsed(offset: 1);
+  }
+
+  /// 把零宽占位字符补回段首，光标跟着往右挪一位，位置看起来没变。
+  void _restoreSentinel(int index, TextEditingController controller, String text) {
+    final selection = controller.selection;
+    final base = selection.isValid ? selection.baseOffset : text.length;
+    final restored = '$_sentinel$text';
+    _restoringSentinel = true;
+    controller.value = TextEditingValue(
+      text: restored,
+      selection: TextSelection.collapsed(offset: (base + 1).clamp(0, restored.length)),
+    );
+    _restoringSentinel = false;
+    _lastTexts[index] = controller.text;
+  }
+
+  void _onPieceTextChanged() {
     var textIndex = 0;
     final next = <ReflectionPiece>[];
     for (final piece in _pieces) {
@@ -366,7 +528,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       }
       final current = textIndex < _pieceControllers.length ? _pieceControllers[textIndex] : null;
       textIndex += 1;
-      next.add(identical(current, controller) ? piece.withText(controller.text) : piece);
+      next.add(current != null ? piece.withText(_stripSentinel(current.text)) : piece);
     }
     _pieces = next;
     final composed = composeReflectionBody(next);
@@ -375,6 +537,64 @@ class _ReflectionPageState extends State<ReflectionPage> {
     _body.text = composed;
     _body.addListener(_onEdited);
     _onEdited();
+  }
+
+  /// 附件被删除键选中：画出选中态，等第二次删除或超时自己松手。
+  void _armAttachment(ReflectionPiece piece) {
+    _armedReset?.cancel();
+    _armedReset = Timer(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      _armedReset = null;
+      if (_armedAttachment == null) return;
+      setState(() => _armedAttachment = null);
+    });
+    setState(() => _armedAttachment = piece.raw);
+  }
+
+  void _clearArmed() {
+    _armedReset?.cancel();
+    _armedReset = null;
+    if (_armedAttachment == null) return;
+    if (mounted) {
+      setState(() => _armedAttachment = null);
+    } else {
+      _armedAttachment = null;
+    }
+  }
+
+  /// 删除键触发的移除：不留确认框。选中态本身就是那一次确认。
+  void _removeAttachment(ReflectionPiece piece) {
+    if (piece.kind == 'audio') {
+      unawaited(_removeAudioPiece(piece));
+    } else if (piece.kind == 'image') {
+      unawaited(_removeImagePiece(piece));
+    }
+  }
+
+  /// 附件没了以后把光标捡回来。
+  ///
+  /// 删掉一张图/一条录音，前后的两段文字会合成一段：段落下标整体前移，
+  /// 原来那个 `FocusNode` 不在树上了，键盘就会跟着掉下去。这里按删除点
+  /// 重新找到「现在该是哪一段」，把焦点和光标都放回去。
+  void _focusBodyAt(int offset) {
+    var cursor = offset < 0 ? 0 : offset;
+    var textIndex = 0;
+    for (final piece in _pieces) {
+      if (piece.kind != 'text') continue;
+      final length = piece.text.length;
+      final inThis = cursor <= length;
+      if (inThis && textIndex < _pieceControllers.length) {
+        final controller = _pieceControllers[textIndex];
+        final leading = controller.text.startsWith(_sentinel) ? 1 : 0;
+        final at = (cursor + leading).clamp(0, controller.text.length);
+        final node = _focusNodeAt(textIndex);
+        node.requestFocus();
+        controller.selection = TextSelection.collapsed(offset: at);
+        return;
+      }
+      cursor -= length;
+      textIndex += 1;
+    }
   }
 
   String _resolveMediaPath(String src) {
@@ -934,10 +1154,11 @@ class _ReflectionPageState extends State<ReflectionPage> {
       if (piece.kind == 'text') {
         if (textIndex >= _pieceControllers.length) break;
         final controller = _pieceControllers[textIndex];
+        final node = _focusNodeAt(textIndex);
         textIndex += 1;
         children.add(TextField(
           controller: controller,
-          focusNode: textIndex == 1 ? _bodyFocus : null,
+          focusNode: node,
           style: bodyStyle,
           decoration: aiBorderlessInput(
             hintText: textIndex == 1 ? '正文' : null,
@@ -972,6 +1193,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
     final length = formatAudioLength(_audioDuration[item.src]);
     final excerpt = item.transcript.isEmpty ? '无' : item.transcript;
     final small = Theme.of(context).textTheme.bodySmall;
+    final armed = _armedAttachment == item.raw;
     return GestureDetector(
       onLongPress: () => unawaited(_showAudioMenu(item)),
       child: Container(
@@ -981,9 +1203,14 @@ class _ReflectionPageState extends State<ReflectionPage> {
         decoration: BoxDecoration(
           // 音频块是「附件」，用真正的卡片色，不要自己判断明暗主题后写死
           // 黑白两种底色——那在切主题时必然会有一方错。
-          color: Theme.of(context).cardTheme.color ?? scheme.surfaceContainerLow,
+          color: armed
+              ? scheme.errorContainer
+              : (Theme.of(context).cardTheme.color ?? scheme.surfaceContainerLow),
           borderRadius: BorderRadius.circular(AiRadius.card),
-          border: Border.all(color: scheme.outlineVariant),
+          border: Border.all(
+            color: armed ? scheme.error : scheme.outlineVariant,
+            width: armed ? 2 : 1,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1119,17 +1346,26 @@ class _ReflectionPageState extends State<ReflectionPage> {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final targetWidth =
         (MediaQuery.sizeOf(context).width * dpr).round().clamp(320, 2048);
+    final armed = _armedAttachment == item.raw;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
       child: GestureDetector(
         onLongPress: () => unawaited(_showImageMenu(item)),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AiRadius.card),
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.contain,
-            cacheWidth: targetWidth,
-            gaplessPlayback: true,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AiRadius.card),
+            border: armed
+                ? Border.all(color: Theme.of(context).colorScheme.error, width: 3)
+                : null,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AiRadius.card),
+            child: Image.memory(
+              bytes,
+              fit: BoxFit.contain,
+              cacheWidth: targetWidth,
+              gaplessPlayback: true,
+            ),
           ),
         ),
       ),
@@ -1176,23 +1412,39 @@ class _ReflectionPageState extends State<ReflectionPage> {
       ),
     );
     if (ok != true || !mounted) return;
+    await _removeImagePiece(item);
+  }
+
+  /// 真正移除一张图片（菜单里确认过、或删除键第二次按下）。
+  Future<void> _removeImagePiece(ReflectionPiece item) async {
     final body = _body.text;
     final target = item.raw;
     final index = body.indexOf(target);
     if (index == -1) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('找不到对应图片')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('找不到对应图片')),
+        );
+      }
       return;
     }
+    // 必须在动正文之前记：图片两侧的两段文字会合成一段，原来那段的焦点节点
+    // 从树上掉下来，焦点当场就丢了，之后再问「刚才是不是在编辑」已经问不出来。
+    final wasEditing = _titleFocus.hasFocus || _pieceFocusNodes.any((node) => node.hasFocus);
+    final next = body.replaceRange(index, index + target.length, '');
     _body.removeListener(_onEdited);
-    _body.value = TextEditingValue(
-      text: body.replaceRange(index, index + target.length, ''),
-    );
+    _body.value = TextEditingValue(text: next);
     _body.addListener(_onEdited);
     _imageBytes.remove(item.src);
     _reloadPieces();
     _onEdited();
+    // 同上：片段重排把焦点节点换掉了，把光标送回删除点。
+    if (wasEditing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _focusBodyAt(index);
+      });
+    }
     await _flush();
     final mediaPath = _resolveMediaPath(item.src);
     if (mediaPath.isEmpty) return;
@@ -1327,6 +1579,11 @@ class _ReflectionPageState extends State<ReflectionPage> {
       ),
     );
     if (ok != true || !mounted) return;
+    await _removeAudioPiece(item);
+  }
+
+  /// 真正移除一条录音（菜单里确认过、或删除键第二次按下）。不再问第二遍。
+  Future<void> _removeAudioPiece(ReflectionPiece item) async {
     final body = _body.text;
     RegExpMatch? match;
     for (final candidate in _audioBlockRe.allMatches(body)) {
@@ -1338,15 +1595,20 @@ class _ReflectionPageState extends State<ReflectionPage> {
       }
     }
     if (match == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('找不到对应语音块')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('找不到对应语音块')),
+        );
+      }
       return;
     }
+    // 删掉标记即可：占位字符只活在控制器里，正文本身从不写它。
+    final wasEditing = _titleFocus.hasFocus || _pieceFocusNodes.any((node) => node.hasFocus);
+    final start = match.start;
+    final end = match.end;
+    final next = body.replaceRange(start, end, '');
     _body.removeListener(_onEdited);
-    _body.value = TextEditingValue(
-      text: body.replaceRange(match.start, match.end, ''),
-    );
+    _body.value = TextEditingValue(text: next);
     _body.addListener(_onEdited);
     if (_loadedSrc == item.src) {
       await _player.stop();
@@ -1357,6 +1619,13 @@ class _ReflectionPageState extends State<ReflectionPage> {
     _audioDuration.remove(item.src);
     _reloadPieces();
     _onEdited();
+    // 片段重排后原来的焦点节点不在树上了，把光标送回删除点，键盘不掉。
+    if (wasEditing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _focusBodyAt(start);
+      });
+    }
     await _flush();
     final mediaPath = _resolveMediaPath(item.src);
     if (mediaPath.isEmpty) return;

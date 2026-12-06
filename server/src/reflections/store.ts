@@ -10,6 +10,7 @@ import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "../atomic.js";
 import { getPaths } from "../config/paths.js";
+import { rewriteDistillSources } from "../distill/store.js";
 import {
   compareNameZh,
   createIndexWriter,
@@ -487,16 +488,29 @@ export function createReflectionsStore(options: ReflectionsStoreOptions = {}) {
     const destRel = normalizeRel(`${parentRel}/${name}`);
     const { absolutePath: destAbs } = resolveReflectionPath(destRel, workingDir);
     if (destAbs === absolutePath) return { path: relativePath, indexSynced: true };
-    try {
-      await stat(destAbs);
-      throw new ReflectionsError("已存在同名文件夹", 409);
-    } catch (error) {
-      if (error instanceof ReflectionsError) throw error;
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    // macOS / Windows 的默认文件系统不区分大小写：把 `Reading` 改成 `reading`
+    // 时 `stat(destAbs)` 查到的是自己，会被误判成「已存在同名文件夹」。
+    // 只在「规范化后确实是同一路径」时才跳过这层冲突检查。
+    const samePath = destAbs.toLowerCase() === absolutePath.toLowerCase();
+    if (!samePath) {
+      try {
+        await stat(destAbs);
+        throw new ReflectionsError("已存在同名文件夹", 409);
+      } catch (error) {
+        if (error instanceof ReflectionsError) throw error;
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
     await rename(absolutePath, destAbs);
     // 父层改一行；目录自身索引跟着目录走，不需要动。
     const indexSynced = await syncDirs([path.dirname(absolutePath)], "rename");
+    // 蒸馏摘要的「来源」写的是知识区相对路径，目录一改名就全指向不存在的旧路径。
+    // 不跟着修，这些摘要会永久停在「有 N 个来源已不存在」。缓存修不好不该让改名失败。
+    await rewriteDistillSources({
+      fromPrefix: relativePath,
+      toPrefix: destRel,
+      userDataDir: workingDir,
+    }).catch(() => 0);
     return { path: destRel, indexSynced };
   }
 

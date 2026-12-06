@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:image_picker/image_picker.dart';
@@ -24,6 +25,27 @@ import 'person_drawer.dart';
 /// 最后一个是带着这些资料去问。名字对不上内容的那两个已经改过：
 /// 「历史简报」→「摘要」，「咨询」→「对话」。
 enum PersonPane { raw, digest, profile, consult }
+
+/// 侧滑换页的识别器：只接**从右边缘起手**的那一指。
+///
+/// 这条热区原来属于「拉出右侧抽屉」（`drawerEdgeDragWidth: 56`），现在换成换页。
+/// 不铺满整页是故意的：正文里横向拖一下是选词（原文 / 摘要 / 档案三页都开着
+/// `SelectionArea`）、对话里还有横向的图片条，整页接管会把它们抢走。
+/// 手从右边缘进来时意图很明确，也正好接上原来那个手势的记忆。
+class _PaneSwipeRecognizer extends HorizontalDragGestureRecognizer {
+  _PaneSwipeRecognizer({required this.screenWidth});
+
+  /// 屏幕右边缘那一条的宽度。和原来拉抽屉的热区一致。
+  static const edgeWidth = 56.0;
+
+  final double screenWidth;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) {
+    if (event.position.dx < screenWidth - edgeWidth) return false;
+    return super.isPointerAllowed(event);
+  }
+}
 
 class PersonPage extends StatefulWidget {
   const PersonPage({
@@ -1448,13 +1470,65 @@ class _PersonPageState extends State<PersonPage>
     // 切页先收键盘：留在别的页上的键盘挡内容，也分不清是给哪个输入框的。
     _inputFocus.unfocus();
     _profileFocus.unfocus();
-    setState(() => _pane = pane);
+    setState(() {
+      _pane = pane;
+      // 侧滑进对话页默认落在最近那条对话上，不用先开抽屉挑一条。
+      if (pane == PersonPane.consult && _chatId == null && _chats.isNotEmpty) {
+        _chatId = _chats.first.id;
+      }
+    });
     // 切到对话页不自动建会话：没有对话时显示空态和「新建对话」，
     // 新建这件事只发生在滑出的列表或那个空态按钮上。
     if (pane == PersonPane.consult && _chatId != null) {
       widget.controller.adoptPersonSession(_chatId!);
     }
     _publish();
+  }
+
+  /// 侧滑循环里的四格，顺序就是「翻过去」的顺序：
+  /// 档案 → 对话 → 摘要 → 原文 → 档案。
+  ///
+  /// 和宽屏页签行（档案 / 摘要 / 原文 / 对话）的顺序不同是故意的：
+  /// 页签是「挑一类看」，从资料读到对话；侧滑是「一路翻下去」，
+  /// 把对话紧挨在档案后面，才是「看完这个人就去问他」。
+  List<PersonPane> get _swipeCycle => <PersonPane>[
+    PersonPane.profile,
+    if (widget.includeConsult || !widget.embedded) PersonPane.consult,
+    PersonPane.digest,
+    PersonPane.raw,
+  ];
+
+  /// 往左滑是下一格，往右滑是上一格，两头都绕回去。
+  void _cyclePane({required int step}) {
+    final cycle = _swipeCycle;
+    final index = cycle.indexOf(_pane);
+    if (index < 0) {
+      _setPane(cycle.first);
+      return;
+    }
+    _setPane(cycle[(index + step) % cycle.length]);
+  }
+
+  var _swipeDx = 0.0;
+
+  void _onPaneDragStart(DragStartDetails details) => _swipeDx = 0;
+
+  void _onPaneDragUpdate(DragUpdateDetails details) => _swipeDx += details.delta.dx;
+
+  void _onPaneDragCancel() => _swipeDx = 0;
+
+  /// 判定一次侧滑：位移够远，或者甩得够快。
+  ///
+  /// 两个门槛都有用：慢慢拖过去靠 48 的位移，快速轻扫靠速度，
+  /// 手指只是横向抖一下（选词、拖动光标）两个都不满足，不切页。
+  void _onPaneDragEnd(DragEndDetails details) {
+    final dx = _swipeDx;
+    _swipeDx = 0;
+    final vx = details.primaryVelocity ?? 0;
+    if (dx.abs() < 48 && vx.abs() < 350) return;
+    // 抽屉开着时不切页：那是另一层界面，手指在它上面动不该换背后那页。
+    if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) return;
+    _cyclePane(step: (dx != 0 ? dx : vx) > 0 ? -1 : 1);
   }
 
   Future<void> _loadChats() async {
@@ -1666,23 +1740,42 @@ class _PersonPageState extends State<PersonPage>
       key: _scaffoldKey,
       appBar: _pane == PersonPane.consult ? _consultAppBar() : _paneAppBar(),
       endDrawer: Drawer(width: MediaQuery.sizeOf(context).width * 0.75, child: drawer),
-      // 从右边缘往左滑拉出抽屉（手指从右侧划向左，和系统「返回」的从左往右相反）。
-      // 默认热区只有 20，太窄不好触发，放宽到 56：系统手势会跟着手指走，
-      // 比「甩一下才弹」自然。正文里的横向拖选不受影响，因为热区只贴右边缘。
-      drawerEdgeDragWidth: 56,
+      // 右边缘不再负责拉抽屉：那个手势现在是「切换页签」。
+      // 抽屉只从右上角那个按钮进（按钮本来就在，图标和文字写着当前页名）。
+      endDrawerEnableOpenDragGesture: false,
       // 长按录音时盖一层浮层：手指压着屏幕，用户看不见自己在说什么，
       // 只能靠这层告诉他「按住了 / 松开发送 / 已经录了多久」。
-      body: Stack(
-        children: [
-          content,
-          if (_voiceHolding || _listening)
-            VoiceHoldOverlay(
-              elapsed: _voice.elapsed,
-              cancelling: false,
-              transcribing: _transcribing,
-              level: _voice.level,
+      body: LayoutBuilder(
+        builder: (context, constraints) => RawGestureDetector(
+          // 从右边缘往左滑是下一格，往右滑是上一格，四格绕圈。
+          // 用的不是 `GestureDetector`，而是把默认的横向识别器换成
+          // `_PaneSwipeRecognizer`：只有贴着右边缘起手的拖拽才算，
+          // 正文里的选词、输入框里拖光标都不受影响。
+          // `translucent` 让底下的列表、输入框照常拿到指针。
+          behavior: HitTestBehavior.translucent,
+          gestures: <Type, GestureRecognizerFactory>{
+            _PaneSwipeRecognizer: GestureRecognizerFactoryWithHandlers<_PaneSwipeRecognizer>(
+              () => _PaneSwipeRecognizer(screenWidth: constraints.maxWidth),
+              (recognizer) => recognizer
+                ..onStart = _onPaneDragStart
+                ..onUpdate = _onPaneDragUpdate
+                ..onEnd = _onPaneDragEnd
+                ..onCancel = _onPaneDragCancel,
             ),
-        ],
+          },
+          child: Stack(
+            children: [
+              content,
+              if (_voiceHolding || _listening)
+                VoiceHoldOverlay(
+                  elapsed: _voice.elapsed,
+                  cancelling: false,
+                  transcribing: _transcribing,
+                  level: _voice.level,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
