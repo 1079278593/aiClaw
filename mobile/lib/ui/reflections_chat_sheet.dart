@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import '../src/text_diff.dart';
 import 'ai_theme.dart';
 import 'widgets/ai_dialogs.dart';
+import 'widgets/ai_diff_view.dart';
 import 'chat_page.dart';
 import 'context_sources_page.dart';
+import 'open_reflection.dart';
 import 'widgets/ai_states.dart';
 
 /// 心得首页底部的「对话 / 待应用」入口。
@@ -221,8 +224,13 @@ class _PendingListState extends State<_PendingList> {
     }
   }
 
-  Future<void> _apply(_PendingItem item) async {
+  /// 不应用、只是去看这篇现在的样子。
+  Future<void> _openTarget(_PendingItem item) async {
     if (_busy) return;
+    await openReflectionTarget(context, widget.controller, item.target);
+  }
+
+  Future<void> _apply(_PendingItem item) async {    if (_busy) return;
     setState(() => _busy = true);
     try {
       final payload = await widget.controller.api.sendJson(
@@ -402,72 +410,50 @@ class _PendingListState extends State<_PendingList> {
   }
 
   Widget _detailView(_PendingItem item) {
-    final scheme = Theme.of(context).colorScheme;
     final base = '${_detail?['base'] ?? ''}';
     final proposed = '${_detail?['proposed'] ?? ''}';
+    final frontMatter = '${_detail?['frontMatter'] ?? ''}';
+    final lines = diffLines(base, proposed);
     return Padding(
       padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.half, AiSpace.s2, AiSpace.s2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _diffBlock('现在', base.isEmpty ? '（新建文件）' : base, scheme),
-          const SizedBox(height: AiSpace.s1),
-          _diffBlock('应用后', proposed, scheme),
+          // 与气泡里的「查看改动」共用同一套渲染：单栏逐行，不再并排两篇文章。
+          AiDiffView(
+            lines: lines,
+            summary: summarizeDiff(lines),
+            fixedBlock: frontMatter.isEmpty
+                ? null
+                : AiDiffFixedBlock(text: frontMatter, label: '标题与时间戳'),
+          ),
           const SizedBox(height: AiSpace.s2),
           Row(
             children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: _busy ? null : () => _apply(item),
-                  child: const Text('应用'),
-                ),
-              ),
-              const SizedBox(width: AiSpace.s1),
               Expanded(
                 child: OutlinedButton(
                   onPressed: _busy ? null : () => _dismiss(item),
                   child: const Text('丢弃'),
                 ),
               ),
+              const SizedBox(width: AiSpace.s1),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _openTarget(item),
+                  child: const Text('看这篇'),
+                ),
+              ),
+              const SizedBox(width: AiSpace.s1),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _busy ? null : () => _apply(item),
+                  child: const Text('应用'),
+                ),
+              ),
             ],
           ),
         ],
       ),
-    );
-  }
-
-  Widget _diffBlock(String label, String text, ColorScheme scheme) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: AiTokens.of(context).muted,
-          ),
-        ),
-        const SizedBox(height: AiSpace.half),
-        Container(
-          padding: const EdgeInsets.all(AiSpace.s1),
-          constraints: const BoxConstraints(maxHeight: 180),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(AiRadius.small),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
-          child: SingleChildScrollView(
-            child: Text(
-              text,
-              // 差异块是代码/原文，等宽字体比正文更容易比对。
-              style: theme.textTheme.bodySmall?.copyWith(
-                height: 1.5,
-                fontFamily: 'Menlo',
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

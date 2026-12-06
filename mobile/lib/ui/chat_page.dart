@@ -13,6 +13,7 @@ import '../src/session_machine.dart';
 import 'ai_theme.dart';
 import 'chat_cell.dart';
 import 'experts_sheet.dart';
+import 'open_reflection.dart';
 import 'pending_review_sheet.dart';
 import 'voice_input.dart';
 import 'widgets/ai_states.dart';
@@ -1809,9 +1810,16 @@ class _PendingApplyButtonState extends State<PendingApplyButton> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _done = outcome == PendingReviewOutcome.applied;
+      _done = outcome == PendingReviewOutcome.applied ||
+          outcome == PendingReviewOutcome.appliedAndOpen;
       _dismissed = outcome == PendingReviewOutcome.dismissed;
     });
+    // 用户在对比页选了「看这篇」：直接把这篇文章打开。
+    // 不这么做，他刚读完改动还得自己退出对话、回到文件夹、再找到那一篇。
+    if (outcome == PendingReviewOutcome.appliedAndOpen ||
+        outcome == PendingReviewOutcome.openOnly) {
+      await openReflectionTarget(context, widget.controller, widget.ref.target);
+    }
   }
 
   @override

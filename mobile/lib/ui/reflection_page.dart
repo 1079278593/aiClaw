@@ -12,7 +12,7 @@ import 'package:record/record.dart';
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
 import '../src/reflection_body.dart';
-import 'chat_page.dart';
+import 'reflections_chat_sheet.dart';
 import 'ai_theme.dart';
 import 'voice_input.dart';
 import 'widgets/ai_dialogs.dart';
@@ -679,29 +679,27 @@ class _ReflectionPageState extends State<ReflectionPage> {
       }
       return;
     }
+    // 把这篇挂成「正在看」的上下文。
+    //
+    // 原来这里借道 `openDocumentAt`，那条路走 `/api/documents/content`，只认
+    // `knowledge_base/` 与 `distill/`；心得文件必然返回「Document path not allowed」，
+    // 于是点「拿去问」只见一句「无法附带该心得」。改成直接挂上下文，不碰文档预览。
+    //
+    // 会话也用心得那个固定会话：这一屏的「问」是接着心得对话往下说，
+    // 不是另起一个新会话——否则用户会看到两个互不相干的聊天记录。
+    await widget.controller.attachReflectionContext(
+      _path,
+      title: _title.text.trim(),
+    );
     try {
-      final opened = await widget.controller.openDocumentAt(_path);
-      if (!opened) {
-        if (!mounted) return;
+      final sessionId = await widget.controller.openReflectionsSession();
+      if (!mounted) return;
+      if (sessionId == null) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('无法附带该心得')));
+            .showSnackBar(const SnackBar(content: Text('无法打开心得对话')));
         return;
       }
-      await widget.controller.setAttachDocument(true);
-      var sessionId = widget.controller.machine.currentSessionId;
-      if (sessionId == null || sessionId.isEmpty) {
-        final created = await widget.controller.createSession();
-        if (created.id.isEmpty) return;
-        widget.controller.openSession(created.id);
-        sessionId = created.id;
-      }
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              ChatPage(controller: widget.controller, sessionId: sessionId!),
-        ),
-      );
+      await showReflectionsChat(context, widget.controller);
     } on ApiException catch (error) {
       if (!mounted) return;
       showApiError(context, error);

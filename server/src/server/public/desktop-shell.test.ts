@@ -82,7 +82,10 @@ describe("desktop document homepage", () => {
     expect(css).toContain("--diff-add-bg");
     expect(css).not.toContain(".pending-diff-col pre");
     expect(features.pending).toContain("renderDiffRows");
-    expect(features.pending).not.toContain("应用后");
+    // 旧的并排两栏已经删干净：不能再有「现在 / 应用后」的标题与两栏容器。
+    expect(features.pending).not.toContain("pending-diff-col");
+    expect(features.pending).not.toContain("<h4>现在</h4>");
+    expect(features.pending).not.toContain("<h4>应用后</h4>");
     // 批量应用入口与逐条结果（§12.2）：冲突必须能被用户看见。
     expect(features.pending).toContain("apply-all");
     expect(features.pending).toContain("pending-apply-all");

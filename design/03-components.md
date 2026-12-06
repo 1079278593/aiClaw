@@ -222,6 +222,17 @@ onSelectionChanged: (picked) {
 | 折叠 | 连续未改动超过 3 行时，折成一行「⋯ 未改动 N 行」，首尾各留一行上下文 |
 | 统计 | 顶部 `+N −M 行`，等宽数字；增删各自用自己那套字色 |
 | 图例 | 底部两个 10×10 色块 + 文字，说明哪色代表什么 |
+| 不变区 | 对比之外、但应用后仍然存在的一段（如 front matter）：灰底、无增删色、上方一句「……· 应用后不变」 |
+
+**不变区必须显式写出来。** 直觉做法是「只是对比正文，其他不用管」，但对比里缺了
+front matter，用户看到的就是「这些行被删了」——他明明只想在开头加一行。反过来把它
+塞进 diff 又会变成「未改动 6 行」，读起来是噪音。所以单独一块，并把话说全：
+「标题与时间戳 · 应用后不变」。落点 `AiDiffFixedBlock`、`ai_diff_view.dart`。
+
+成因记在这里，免得再犯：reflection 的 `base.md` 存的是**目标文件原文**（含 front matter），
+`proposed.md` 只存正文（front matter 在 apply 时按 `meta.fields` 重新拼）。两边口径不同，
+直接 diff 就会把标题和时间戳标成删除。`readPendingDetail` 现在统一剥成正文返回，
+front matter 走单独的 `frontMatter` 字段。守卫测试 `server/src/pending/detail-scope.test.ts`。
 
 三条硬规则：
 

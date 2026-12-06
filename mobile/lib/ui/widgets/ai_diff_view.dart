@@ -16,6 +16,20 @@ import 'package:flutter/material.dart';
 import '../../src/text_diff.dart';
 import '../ai_theme.dart';
 
+/// 应用后仍然原样保留的一段文本（reflection 的 front matter）。
+///
+/// 与 [DiffLine] 的区别是：它不参与比较、不带增删语义，只是被摆在那里告诉
+/// 用户「这部分不会变」。放进 diff 里会误导——两边一模一样的内容折成一行
+/// 「未改动 6 行」，用户反而要去猜那 6 行是什么。
+class AiDiffFixedBlock {
+  const AiDiffFixedBlock({required this.text, required this.label});
+
+  final String text;
+
+  /// 这块是什么，例如「标题与时间戳」。
+  final String label;
+}
+
 /// 一段 diff 视图。整块可滚，内部不嵌套滚动。
 class AiDiffView extends StatelessWidget {
   const AiDiffView({
@@ -23,6 +37,7 @@ class AiDiffView extends StatelessWidget {
     required this.lines,
     this.summary,
     this.maxFoldedRun = 3,
+    this.fixedBlock,
   });
 
   final List<DiffLine> lines;
@@ -33,6 +48,13 @@ class AiDiffView extends StatelessWidget {
   /// 连续未改动超过这么多行就折叠。小段落直接铺开，免得满屏都是折叠条。
   final int maxFoldedRun;
 
+  /// 不参与对比、但应用后仍然存在的一段（reflection 的 front matter）。
+  ///
+  /// 不放进 `lines` 是刻意的：它两边一模一样，放进 diff 只会被折叠成
+  /// 「未改动 6 行」，读起来像噪音；改成单独一块灰底并标一句
+  /// 「这几行原样保留」，用户才不会以为标题和时间戳要被删掉。
+  final AiDiffFixedBlock? fixedBlock;
+
   @override
   Widget build(BuildContext context) {
     final tokens = AiTokens.of(context);
@@ -42,6 +64,10 @@ class AiDiffView extends StatelessWidget {
       children: [
         if (summary != null && !summary!.isEmpty) ...[
           _summaryRow(context, tokens, summary!),
+          const SizedBox(height: AiSpace.s1),
+        ],
+        if (fixedBlock != null) ...[
+          _FixedBlockView(block: fixedBlock!),
           const SizedBox(height: AiSpace.s1),
         ],
         ClipRRect(
@@ -253,6 +279,55 @@ class _FoldedRun extends StatelessWidget {
         '⋯ 未改动 $count 行',
         style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted),
       ),
+    );
+  }
+}
+
+/// 应用后原样保留的一块（front matter）。灰底、无增删色，标签先说清
+/// 「这几行不变」，免得用户把它当成待删除的内容。
+class _FixedBlockView extends StatelessWidget {
+  const _FixedBlockView({required this.block});
+
+  final AiDiffFixedBlock block;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AiTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.lock_outline, size: 13, color: tokens.muted),
+            const SizedBox(width: AiSpace.half),
+            Expanded(
+              child: Text(
+                '${block.label} · 应用后不变',
+                style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AiSpace.half),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AiSpace.s1),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(AiRadius.small),
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+          ),
+          child: SelectableText(
+            block.text,
+            style: theme.textTheme.labelSmall?.copyWith(
+              height: 1.5,
+              color: tokens.muted,
+              fontFamily: 'Menlo',
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -2056,6 +2056,34 @@ body.reflections-panel #doc-preview-content {
 .pending-diff-summary b.add { color: var(--diff-add-text); }
 .pending-diff-summary b.del { color: var(--diff-del-text); }
 
+/* 应用后原样保留的一段（reflection 的 front matter）。
+   必须显式写出来：对比里缺了这几行，用户会以为标题和时间戳要被删掉。 */
+.pending-diff-fixed {
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line, #eee);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2, #f7f5f0);
+}
+
+.pending-diff-fixed-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+
+.pending-diff-fixed pre {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .pending-diff {
   display: flex;
   flex-direction: column;

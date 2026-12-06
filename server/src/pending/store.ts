@@ -61,8 +61,15 @@ export type PendingSummary = {
 
 export type PendingDetail = {
   meta: PendingMeta;
+  /** 对比用的旧正文。reflection 已剥掉 front matter，与 `proposed` 同口径。 */
   base: string;
   proposed: string;
+  /**
+   * reflection 的 front matter 原文（含首尾 `---`）。应用时按 `meta.fields`
+   * 重新拼，不由 `proposed` 决定。界面要显式告诉用户「这几行不变」，
+   * 否则对比里缺了它，看起来就像是要被删掉。
+   */
+  frontMatter: string;
 };
 
 export class PendingError extends Error {
@@ -170,9 +177,26 @@ export async function writePendingMeta(meta: PendingMeta, userDataDir?: string):
 export async function readPendingDetail(id: string, userDataDir?: string): Promise<PendingDetail> {
   const meta = await readPendingMeta(id, userDataDir);
   const dir = proposalDir(id, userDataDir);
-  const base = await readText(path.join(dir, "base.md")).catch(() => "");
+  const rawBase = await readText(path.join(dir, "base.md")).catch(() => "");
   const proposed = await readText(path.join(dir, "proposed.md")).catch(() => "");
-  return { meta, base, proposed };
+  // `base.md` 存的是**目标文件原文**，`proposed.md` 只存正文（reflection 的
+  // front matter 由 apply 时按 meta.fields 重新拼）。两边口径不同，直接对比会把
+  // title/occurredAt/createdAt/updatedAt 这几���算成「要被删掉」——界面上看就是
+  // 用户明明只想加一行，却被告知 front matter 全被删了。
+  // 所以：对比一律用正文，front matter 单独作为「这里不会变」的说明给出去。
+  const base = meta.kind === "reflection" ? reflectionBodyOnly(rawBase) : rawBase;
+  const frontMatter = meta.kind === "reflection" ? frontMatterOf(rawBase) : "";
+  return { meta, base, proposed, frontMatter };
+}
+
+/** 取出 front matter 的原文（含首尾 `---`，结尾不带换行）。没有就返回空串。 */
+export function frontMatterOf(raw: string): string {
+  const text = normalizeContent(raw);
+  if (!text.startsWith("---\n")) return "";
+  // `indexOf` 命中的是收尾 `---` 前面的那个换行，+4 正好收在最后一个 `-`。
+  const end = text.indexOf("\n---\n", 4);
+  if (end === -1) return "";
+  return text.slice(0, end + 4);
 }
 
 /** 待应用列表：默认只返回 open；status=all 返回全部。 */

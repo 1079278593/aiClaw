@@ -154,12 +154,17 @@ export function createPendingFeature({ state, actions }) {
     const meta = detail.meta || {};
     const lines = diffLines(detail.base || "", detail.proposed || "");
     const summary = summarizeDiff(lines);
+    const frontMatter = detail.frontMatter || "";
     host.innerHTML = `
       <div class="pending-detail-head">
         <strong>${escHtml(meta.summary || "")}</strong>
         <span class="pending-detail-target">${escHtml(meta.target || "")}</span>
         ${summary.empty ? "" : `<span class="pending-diff-summary"><b class="add">+${summary.added}</b><b class="del">−${summary.removed}</b><span>行</span></span>`}
       </div>
+      ${frontMatter ? `<div class="pending-diff-fixed">
+        <span class="pending-diff-fixed-label">标题与时间戳 · 应用后不变</span>
+        <pre>${escHtml(frontMatter)}</pre>
+      </div>` : ""}
       <div class="pending-diff">${renderDiffRows(lines)}</div>
       <div class="pending-actions">
         <button type="button" id="pending-apply" ${busy ? "disabled" : ""}>应用</button>

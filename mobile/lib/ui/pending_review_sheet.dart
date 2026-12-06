@@ -18,7 +18,19 @@ import 'ai_theme.dart';
 import 'widgets/ai_diff_view.dart';
 
 /// 一次对比的结果。`null` 表示用户什么都没做就关掉了。
-enum PendingReviewOutcome { applied, dismissed }
+enum PendingReviewOutcome {
+  applied,
+  dismissed,
+
+  /// 应用成功，并且用户选了「看这篇」。
+  ///
+  /// 应用之后最自然的下一步是看一眼结果，而这一条提案的 `target` 就在手上。
+  /// 让用户自己退出对话、回到文件夹、再找到那一篇，是把一件已经确定的事重新变麻烦。
+  appliedAndOpen,
+
+  /// 只是去看这篇，没有应用。
+  openOnly,
+}
 
 /// 打开一条提案的对比弹层。
 ///
@@ -69,6 +81,7 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
   String? _error;
   String _base = '';
   String _proposed = '';
+  String _frontMatter = '';
   String _summary = '';
 
   @override
@@ -92,6 +105,7 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
       setState(() {
         _base = '${payload['base'] ?? ''}';
         _proposed = '${payload['proposed'] ?? ''}';
+        _frontMatter = '${payload['frontMatter'] ?? ''}';
         _summary = meta is Map ? '${meta['summary'] ?? ''}' : '';
         _loading = false;
       });
@@ -106,7 +120,7 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
     }
   }
 
-  Future<void> _apply() async {
+  Future<void> _apply({bool openAfter = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
     final error = await widget.controller.applyPending(widget.id);
@@ -117,7 +131,18 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
       return;
     }
-    Navigator.of(context).pop(PendingReviewOutcome.applied);
+    Navigator.of(context).pop(
+      openAfter ? PendingReviewOutcome.appliedAndOpen : PendingReviewOutcome.applied,
+    );
+  }
+
+  /// 不应用、只是去看这篇现在的样子。
+  ///
+  /// 「看这篇」必须允许在读之前就点——它回答的是「我想先看看原文长什么样」，
+  /// 不该逼人先应用再看。所以这里直接带着 target 退出去。
+  void _openTarget() {
+    if (_busy) return;
+    Navigator.of(context).pop(PendingReviewOutcome.openOnly);
   }
 
   Future<void> _dismiss() async {
@@ -238,7 +263,15 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
     final lines = diffLines(_base, _proposed);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s1),
-      child: AiDiffView(lines: lines, summary: summarizeDiff(lines)),
+      child: AiDiffView(
+        lines: lines,
+        summary: summarizeDiff(lines),
+        // 正文以上那几行（标题 / 时间戳）本就不由正文决定，应用时按 meta 重拼。
+        // 单独标出来，否则对比里缺了它，看起来像要被删掉。
+        fixedBlock: _frontMatter.isEmpty
+            ? null
+            : AiDiffFixedBlock(text: _frontMatter, label: '标题与时间戳'),
+      ),
     );
   }
 
@@ -247,27 +280,43 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s2),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _busy ? null : _dismiss,
-                child: const Text('丢弃'),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _busy ? null : _dismiss,
+                    child: const Text('丢弃'),
+                  ),
+                ),
+                const SizedBox(width: AiSpace.s1),
+                Expanded(
+                  child: OutlinedButton(
+                    // 先看原文再决定，不必先应用：这一颗不改变任何东西。
+                    onPressed: _busy ? null : _openTarget,
+                    child: const Text('看这篇'),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: AiSpace.s1),
-            Expanded(
-              flex: 2,
-              child: FilledButton(
-                onPressed: _busy ? null : _apply,
-                child: _busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('确认应用'),
-              ),
+            const SizedBox(height: AiSpace.s1),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busy ? null : _apply,
+                    child: _busy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('确认应用'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

@@ -89,7 +89,12 @@ export const handlePendingRoutes: RouteHandler = async ({ req, res, url }) => {
 
       if (!action && req.method === "GET") {
         const detail = await readPendingDetail(id);
-        sendJson(res, { meta: detail.meta, base: detail.base, proposed: detail.proposed });
+        sendJson(res, {
+          meta: detail.meta,
+          base: detail.base,
+          proposed: detail.proposed,
+          frontMatter: detail.frontMatter,
+        });
         return true;
       }
 

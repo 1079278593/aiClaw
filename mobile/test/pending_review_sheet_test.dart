@@ -9,9 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 只回答提案详情与角标。
 class _Api extends ApiClient {
-  _Api({this.base = '原来的正文'});
+  _Api({this.base = '原来的正文', this.frontMatter = ''});
 
   final String base;
+  final String frontMatter;
   String? applied;
 
   @override
@@ -21,6 +22,7 @@ class _Api extends ApiClient {
         'meta': {'id': 'p1', 'summary': '把结尾改得更短', 'changeType': 'update'},
         'base': base,
         'proposed': '改过的正文',
+        'frontMatter': frontMatter,
       };
     }
     if (uri.path.endsWith('/api/pending')) {
@@ -113,7 +115,19 @@ void main() {
     expect(find.text('确认应用'), findsNothing);
   });
 
-  testWidgets('新建提案时说明是空文件，不是空白一片', (tester) async {
+  testWidgets('应用之前就能「看这篇」，不必先应用', (tester) async {
+    final api = await _open(tester);
+    expect(find.text('看这篇'), findsOneWidget);
+
+    await tester.tap(find.text('看这篇'));
+    await tester.pumpAndSettle();
+
+    // 没有应用，也没有丢弃：只是退出去看原文。
+    expect(api.applied, isNull, reason: '「看这篇」不该改变任何东西');
+    expect(find.text('确认应用'), findsNothing, reason: '看这篇会关掉对比页');
+  });
+
+  testWidgets('新提案时说明是空文件，不是空白一片', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final api = _Api(base: '');
     final controller = AppController(api: api)
@@ -155,5 +169,51 @@ void main() {
         .toList();
     expect(colors, contains(tokens.diffAddText));
     expect(colors, isNot(contains(tokens.diffDelText)));
+  });
+
+  testWidgets('front matter 不参与对比，单独标成「应用后不变」', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const frontMatter = '---\ntitle: 认知偏差\noccurredAt: 2026-12-01T09:00:00.000Z\nupdatedAt: 2026-12-02T09:00:00.000Z\n---';
+    final api = _Api(frontMatter: frontMatter);
+    final controller = AppController(api: api)
+      ..baseUrl = 'http://x'
+      ..token = 't';
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: aiTheme(controller),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => showPendingReview(
+                context,
+                controller,
+                id: 'p1',
+                target: 'reflections/认知/认知偏差.md',
+                changeLabel: '修改',
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    // 这几行要显式写出来并标成不变，不能被当成待删除的行。
+    expect(find.textContaining('标题与时间戳'), findsOneWidget);
+    expect(find.textContaining('应用后不变'), findsOneWidget);
+    final tokens = AiTokens.of(tester.element(find.byType(AiDiffView)));
+    final colors = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .where((t) => t.data?.contains('title:') == true)
+        .map((t) => t.style?.color)
+        .toList();
+    expect(colors, isNot(contains(tokens.diffDelText)), reason: 'front matter 不能是删除色');
   });
 }

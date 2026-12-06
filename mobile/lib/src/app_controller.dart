@@ -1029,6 +1029,31 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// 把一篇心得挂成「正在看」的上下文。
+  ///
+  /// 不能借道 [openDocumentAt]：那个接口走 `/api/documents/content`，只认
+  /// `knowledge_base/` 与 `distill/` 两个根，心得文件一律返回「Document path not allowed」。
+  /// 而「拿去问这篇」本来也不该顺带把文档浏览器的预览切换掉——它只是给这一轮
+  /// 对话带一句「用户正在看哪篇」。
+  ///
+  /// 服务端只把 `previewPath` 拼进这一轮的提示词（`buildPreviewContextSuffix`），
+  /// 不读文件内容，所以这里只需要路径与标题。
+  Future<void> attachReflectionContext(String path, {String title = ''}) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    openDocument = OpenDocument(
+      path: trimmed,
+      title: title.trim().isEmpty ? null : title.trim(),
+      content: '',
+      kind: 'text',
+    );
+    documentNotice = null;
+    attachDocument = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('attach-document', true);
+  }
+
   Future<OpenDocument> _loadDocument(String path) async {
     final payload = await api.getJson(apiUri(baseUrl, '/api/documents/content', {'path': path}), token: token);
     return OpenDocument(
