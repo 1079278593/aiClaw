@@ -232,6 +232,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  testWidgets('拖到一半时，相邻那一屏已经在屏幕上（不是空白）', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    expect(currentPane(tester), '档案');
+
+    // 只拖一小段（不松手），模拟「滑到屏幕中间」。
+    final start = Offset(tester.view.physicalSize.width - 40, 400);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(-60, 0));
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump(const Duration(milliseconds: 20));
+
+    // 轨道上三个槽位都在（左邻 | 当前 | 右邻）。静止时没有轨道，
+    // 所以出现两个以上槽位就证明相邻页确实已经画好、正跟着手指走。
+    expect(find.byKey(const ValueKey('pane-slot-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pane-slot-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pane-slot-2')), findsOneWidget,
+        reason: '右边的下一屏要预先画好，滑到一半才有内容');
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    // 拖过屏宽 22% 就翻页，而不是滑回去。
+    expect(currentPane(tester), '对话');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('侧滑按「档案 → 对话 → 摘要 → 原文 → 档案」循环', (tester) async {
     final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
     await _pump(tester, controller);

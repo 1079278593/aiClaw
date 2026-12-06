@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -279,7 +280,12 @@ class _PersonPageState extends State<PersonPage>
         if (status != AnimationStatus.completed) return;
         final done = _onSettleDone;
         _onSettleDone = null;
-        done?.call();
+        if (done == null) {
+          // 没有后续动作（弹回原位）：动画结束就把轨道收掉，切回单屏。
+          if (mounted) setState(() => _railArmed = false);
+          return;
+        }
+        done();
       });
     _name = widget.initialName;
     _pane = widget.initialPane;
@@ -1512,16 +1518,24 @@ class _PersonPageState extends State<PersonPage>
     PersonPane.raw,
   ];
 
-  /// 拖动中的横向位移（逻辑像素）。它直接决定内容整体挪多少。
+  /// 拖动中的横向位移（逻辑像素）。它直接决定整条轨道挪多少。
+  ///
+  /// 这个值可以是负数（往左拖，去看右边那一屏），也可以超过一屏宽
+  /// （一次拖过一屏半），吸附时会归到最近的整屏。
   var _swipeDx = 0.0;
 
-  /// 松手后的收尾动画。分两段，和 iOS 分页同一个感觉：
-  /// 先把这一页推出去（露出底色），到点换内容，再把新一页从另一侧推回来。
-  /// 以前是松手瞬间 `setState` 换页——内容一点不动，页面突然变成另一页，
-  /// 读起来就是「跳了一下」。
+  /// 轨道是不是该挂着。
+  ///
+  /// 手指按下到收尾动画结束都用轨道（三屏一起画）；一旦回位静止，就切回
+  /// 只画当前页。静止时也挂三屏会让相邻页的列表白白重建。
+  var _railArmed = false;
+
+  /// 松手后的收尾动画。只有一段：从当前位移滑到最近的整屏。
   late final AnimationController _swipeSettle;
   double _settleFrom = 0;
   double _settleTo = 0;
+
+  /// 收尾动画播完要做什么。null 表示「只是回位，不换页」。
   VoidCallback? _onSettleDone;
 
   void _animateSwipeTo({
@@ -1529,20 +1543,31 @@ class _PersonPageState extends State<PersonPage>
     required double to,
     VoidCallback? onDone,
   }) {
+    if (from == to) {
+      onDone?.call();
+      return;
+    }
     _settleFrom = from;
     _settleTo = to;
     _onSettleDone = onDone;
-    // 尊重系统的「减少动态效果」：那种情况下不做滑动，直接到位。
+    // 拖得越远给的时间越长一点，但仍在 240ms 内：一屏的距离大约是 iOS
+    // 翻页的手感，太快会像被甩过去，太慢像黏住了。
+    final distance = (to - from).abs();
+    final screen = MediaQuery.sizeOf(context).width;
+    final ms = (140 + 100 * (distance / screen).clamp(0.0, 1.0)).round();
     _swipeSettle.duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 200);
+        : Duration(milliseconds: ms);
     _swipeSettle.forward(from: 0);
   }
 
   void _onPaneDragStart(DragStartDetails details) {
     _swipeSettle.stop();
     _onSettleDone = null;
-    _swipeDx = 0;
+    setState(() {
+      _swipeDx = 0;
+      _railArmed = true;
+    });
   }
 
   void _onPaneDragUpdate(DragUpdateDetails details) {
@@ -1566,36 +1591,67 @@ class _PersonPageState extends State<PersonPage>
       _animateSwipeTo(from: dx, to: 0);
       return;
     }
-    final threshold = MediaQuery.sizeOf(context).width * 0.22;
-    final goNext = dx < -threshold || vx < -350;
-    final goPrev = dx > threshold || vx > 350;
-    final next = (goNext || goPrev) ? _neighborPane(step: goNext ? 1 : -1) : null;
-    if (next == null) {
+    final width = MediaQuery.sizeOf(context).width;
+    final threshold = width * 0.22;
+    // 甩一下：不管拖了多远都算翻一屏。快速轻扫的手感靠它。
+    final flingNext = vx < -350;
+    final flingPrev = vx > 350;
+    if (dx.abs() < threshold && !flingNext && !flingPrev) {
       _animateSwipeTo(from: dx, to: 0);
       return;
     }
-    final width = MediaQuery.sizeOf(context).width;
-    // 往左翻 = 这一页滑出左边，新一页从右边进来（和 iOS 翻页一致）。
-    final out = goNext ? -width : width;
+    // 拖动看的是「拖过了几屏」；甩动至少一屏。两者取大，再按 1 屏吸附。
+    // 这样「慢慢拖到一半松手」也会真的翻过去，而不是滑回去。
+    final dragged = (dx / width).abs();
+    final steps = (flingNext || flingPrev)
+        ? math.max(1, dragged.round().clamp(1, 3))
+        : dragged.round().clamp(1, 3);
+    // 往左拖（dx<0）是去看右边那一屏：轨道整条往左挪（位移取负），
+    // 换页是步进 +1。拖动看「拖过了几屏」，甩动至少一屏，两者取大。
+    final forward = dx < 0 || flingNext;
+    final signedSteps = forward ? steps : -steps;
+    final target = (-signedSteps * width).clamp(-width, width);
     _animateSwipeTo(
       from: dx,
-      to: out,
+      to: target,
       onDone: () {
         if (!mounted) return;
-        _setPane(next);
-        // 新一页先摆在屏幕另一侧，再滑回原位：这样眼睛看到的是「推」，不是「换」。
-        setState(() => _swipeDx = -out);
-        _animateSwipeTo(from: -out, to: 0);
+        // 到点才真的换页，并把位移归零：新一页已经在屏幕中央，
+        // 不需要再从别处滑回来（那正是上一次「两段感」的来源）。
+        _setPane(_shiftPane(signedSteps));
+        setState(() {
+          _swipeDx = 0;
+          _railArmed = false;
+        });
       },
     );
   }
 
-  /// 循环里相对当前页偏移 [step] 的那一页。当前页不在循环里时退回第一格。
-  PersonPane? _neighborPane({required int step}) {
+  /// 循环里相对当前页偏移 [steps] 的那一页（[steps] 可为负）。
+  PersonPane _shiftPane(int steps) {
     final cycle = _swipeCycle;
     final index = cycle.indexOf(_pane);
-    if (index < 0) return cycle.isEmpty ? null : cycle.first;
-    return cycle[(index + step) % cycle.length];
+    if (index < 0) return cycle.isEmpty ? PersonPane.profile : cycle.first;
+    final next = (index + steps) % cycle.length;
+    return cycle[next < 0 ? next + cycle.length : next];
+  }
+
+  /// 轨道上三个位置各放哪一页：左边一屏、中间（当前）、右边一屏。
+  ///
+  /// 这是「两屏预备着」的关键：拖动时左右两屏已经在轨道里画好了，
+  /// 手指滑到一半看到的是**真的相邻页**，不是一块空底。
+  /// 之前只画当前页、把它整块挪走，露出来的自然什么都没有。
+  List<PersonPane> get _railPanes {
+    final cycle = _swipeCycle;
+    if (cycle.length < 2) return [_pane, _pane, _pane];
+    final index = cycle.indexOf(_pane);
+    final at = index < 0 ? 0 : index;
+    int wrap(int offset) {
+      final next = (at + offset) % cycle.length;
+      return next < 0 ? next + cycle.length : next;
+    }
+
+    return [cycle[wrap(-1)], cycle[at], cycle[wrap(1)]];
   }
 
   Future<void> _loadChats() async {
@@ -1839,13 +1895,8 @@ class _PersonPageState extends State<PersonPage>
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 ),
               ),
-              // 横移只在真的在拖 / 收尾时才加，静止时严格是 0：
-              // 给内容套一层 `Transform` 会另建合成层，静态时没必要付这个代价。
-              if (_swipeDx != 0)
-                Transform.translate(
-                  offset: Offset(_swipeDx, 0),
-                  child: content,
-                )
+              if (_railArmed && _swipeCycle.length > 1)
+                _paneRail(constraints.maxWidth)
               else
                 content,
               if (_voiceHolding || _listening)
@@ -1961,6 +2012,50 @@ class _PersonPageState extends State<PersonPage>
       PersonPane.consult => _consultPane(),
       PersonPane.raw => _rawPane(),
     };
+  }
+
+  /// 按指定页渲染内容（不改 `_pane`）。
+  ///
+  /// 侧滑要「两边各预备一屏」，轨道上那两屏就是靠它画的；直接复用 `_body()`
+  /// 的话它们会全部画成当前页，看起来就是同一页并排三份。
+  Widget _paneView(PersonPane pane) {
+    return switch (pane) {
+      PersonPane.digest => _digestPane(),
+      PersonPane.profile => _profilePane(),
+      PersonPane.consult => _consultPane(),
+      PersonPane.raw => _rawPane(),
+    };
+  }
+
+  /// 三屏轨道：左邻 | 当前 | 右邻，整体跟着手指横移。
+  ///
+  /// 为什么是三屏而不是只画当前页：只画一屏、把它整块挪走，露出来的就是一片
+  /// 空底——用户滑到一半看见的是空白，而不是「下一页已经在那儿等着」。
+  /// iOS 的分页之所以顺，是因为相邻两屏本来就在，拖动只是在移动视窗。
+  ///
+  /// 只有手指按住 / 收尾动画期间才建这条轨道（见 `_railArmed`）：静止时
+  /// 相邻页维持着各自的 `ListView` 也会白白参与构建，切回 `content` 更省。
+  Widget _paneRail(double width) {
+    final panes = _railPanes;
+    return ClipRect(
+      child: Stack(
+        children: [
+          for (var slot = 0; slot < 3; slot++)
+            Positioned(
+              left: (slot - 1) * width + _swipeDx,
+              top: 0,
+              bottom: 0,
+              width: width,
+              // 渲染三屏里真正能看见的左右两屏就够了：中间那屏就是 `content`
+              // 自己（slot == 1），只在拖动时才会从中心移开，所以也必须画。
+              child: KeyedSubtree(
+                key: ValueKey('pane-slot-$slot'),
+                child: _paneView(panes[slot]),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _rawPane() {

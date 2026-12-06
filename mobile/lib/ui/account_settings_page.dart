@@ -65,41 +65,9 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
         apiUri(controller.baseUrl, '/api/settings/account'),
         token: controller.token,
       );
-      final providers = <_ProviderRow>[];
-      final raw = data['providers'];
-      if (raw is List) {
-        for (final item in raw) {
-          if (item is! Map) continue;
-          final models = <({String id, String label})>[];
-          final rawModels = item['models'];
-          if (rawModels is List) {
-            for (final model in rawModels) {
-              if (model is! Map) continue;
-              models.add((id: '${model['id'] ?? ''}', label: '${model['label'] ?? model['id'] ?? ''}'));
-            }
-          }
-          providers.add(_ProviderRow(
-            id: '${item['id'] ?? ''}',
-            label: '${item['label'] ?? item['id'] ?? ''}',
-            configured: item['configured'] == true,
-            models: models,
-          ));
-        }
-      }
-      final trilium = data['trilium'];
-      final tavily = data['tavily'];
       if (!mounted) return;
       setState(() {
-        _providers = providers;
-        _provider = '${data['defaultProvider'] ?? ''}';
-        _model = '${data['defaultModel'] ?? ''}';
-        _accountId = '${data['accountId'] ?? widget.controller.config?.accountId ?? ''}';
-        if (trilium is Map) {
-          _triliumUrl.text = '${trilium['baseUrl'] ?? ''}';
-          _triliumUrlAtLoad = _triliumUrl.text.trim();
-          _triliumConfigured = trilium['configured'] == true;
-        }
-        if (tavily is Map) _tavilyConfigured = tavily['configured'] == true;
+        _applyView(data, resetInputs: true);
         _loading = false;
       });
     } on ApiException catch (error) {
@@ -109,6 +77,49 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
         _loading = false;
       });
     }
+  }
+
+  /// 把 `/api/settings/account` 的那份视图（GET 和 PUT 的返回是同一个形状）
+  /// 写进页面状态。
+  ///
+  /// [resetInputs] 为 true 时把 Trilium 地址也刷成服务端那份（首次加载）；
+  /// 为 false 时只更新「已填写 / 未填写」这类派生状态，不碰用户正在编辑的文字。
+  void _applyView(Map<String, Object?> data, {required bool resetInputs}) {
+    final providers = <_ProviderRow>[];
+    final raw = data['providers'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final models = <({String id, String label})>[];
+        final rawModels = item['models'];
+        if (rawModels is List) {
+          for (final model in rawModels) {
+            if (model is! Map) continue;
+            models.add((id: '${model['id'] ?? ''}', label: '${model['label'] ?? model['id'] ?? ''}'));
+          }
+        }
+        providers.add(_ProviderRow(
+          id: '${item['id'] ?? ''}',
+          label: '${item['label'] ?? item['id'] ?? ''}',
+          configured: item['configured'] == true,
+          models: models,
+        ));
+      }
+    }
+    _providers = providers;
+    _provider = '${data['defaultProvider'] ?? _provider}';
+    _model = '${data['defaultModel'] ?? _model}';
+    _accountId = '${data['accountId'] ?? widget.controller.config?.accountId ?? ''}';
+    final trilium = data['trilium'];
+    if (trilium is Map) {
+      if (resetInputs) {
+        _triliumUrl.text = '${trilium['baseUrl'] ?? ''}';
+        _triliumUrlAtLoad = _triliumUrl.text.trim();
+      }
+      _triliumConfigured = trilium['configured'] == true;
+    }
+    final tavily = data['tavily'];
+    if (tavily is Map) _tavilyConfigured = tavily['configured'] == true;
   }
 
   _ProviderRow? get _selected {
@@ -150,28 +161,45 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     setState(() {
       _saving = true;
       _error = null;
     });
     final controller = widget.controller;
     try {
-      await controller.api.sendJson(
+      final data = await controller.api.sendJson(
         'PUT',
         apiUri(controller.baseUrl, '/api/settings/account'),
         token: controller.token,
         body: _body(),
       );
-      await controller.refreshAfterAccountChange();
       if (!mounted) return;
-      // 不再立刻关页：底部条要能反馈「已保存」，而且用户可能还想改下一项。
-      // 已保存的密钥会从输入框里清掉，避免把明文留在屏幕上。
+      // 先用**服务端刚返回的那份视图**落地状态，再做后面那些可选的刷新。
+      //
+      // 之前的顺序是「先 `refreshAfterAccountChange()`，再清输入框」，而那个
+      // 调用要重新拉 `/api/config` 并重连 WebSocket。它一旦慢或者挂住，
+      // 后面的状态更新就执行不到：密钥其实已经写进去了，界面却还停在
+      // 「正在保存」和进页面时那份 `configured` 上，所以第一次保存成功仍然
+      // 写着「未填写」，必须退出重进才变——用户会以为压根没存上。
+      // PUT 的返回和 GET 是同一个形状，直接套 `_applyView` 即可，不必再打接口。
+      setState(() => _applyView(data, resetInputs: false));
+      // 已提交的密钥从输入框清掉，避免明文一直挂在屏幕上。
       _refreshAfterSave();
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _error = error.message);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted) return;
+    // 服务商列表、默认模型这些可能因为这次保存而变化，刷新一次。
+    // 它是**附加动作**：失败不该把「已经保存成功」的状态推翻，所以放在
+    // 最后、吞掉异常，只在真的出错时把底部提示换成一句可重试的说明。
+    try {
+      await controller.refreshAfterAccountChange();
+    } on ApiException {
+      // 配置没刷新成功不影响密钥已经写盘，下次进页面会重新读。
     }
   }
 
