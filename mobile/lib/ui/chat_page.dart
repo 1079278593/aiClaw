@@ -13,6 +13,7 @@ import '../src/session_machine.dart';
 import 'ai_theme.dart';
 import 'chat_cell.dart';
 import 'experts_sheet.dart';
+import 'pending_review_sheet.dart';
 import 'voice_input.dart';
 import 'widgets/ai_states.dart';
 
@@ -156,7 +157,7 @@ class _ChatPageState extends State<ChatPage> {
   bool get _voiceAllowed =>
       !_inputFocused &&
       _input.text.isEmpty &&
-      widget.controller.machine.current?.isStreaming != true;
+      widget.controller.machine.current?.isBusy != true;
   void _onInputChanged() {
     // 提示层只在「空且未聚焦」时出现，两个条件之后都要重画。
     if (mounted) setState(() {});
@@ -361,6 +362,11 @@ class _ChatPageState extends State<ChatPage> {
     final metrics = notification.metrics;
     // 只认自己的那个纵向列表（草稿图片那一行是横向的，也会冒泡上来）。
     if (metrics.axis != Axis.vertical || notification.depth != 0) return false;
+    // 还没贴过底（首帧 / 刚切会话）：这一份历史的高度还在长，此时的
+    // `maxScrollExtent` 偏小，会被误判成「用户翻上去了」，于是右下角那
+    // 颗「回到最新」闪一下又消失——生成刚开始时最明显。
+    // 贴底这件事由 `_jumpToEndAfterLayout` 那几帧负责，这里先不要改状态。
+    if (!_jumpedToEnd) return false;
     if (metrics.maxScrollExtent - metrics.pixels <= 24) {
       _resumeStick();
     } else {
@@ -376,7 +382,7 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context, _) {
         final machine = widget.controller.machine;
         final runtime = machine.runtimeOf(widget.sessionId);
-        final streaming = runtime.isStreaming;
+        final streaming = runtime.isBusy;
         final draftImages = widget.controller.draftImages;
         final actions = _actions();
         return Scaffold(
@@ -1763,10 +1769,14 @@ class _MessageTile extends StatelessWidget {
   }
 }
 
-/// 一条回答里的「应用」按钮：点了就地把这条提案写进知识区。
+/// 气泡里的提案动作：先「查看改动」，读完再在那张对比页上确认。
 ///
-/// 入口从右上角的「⋯」搬到气泡里，是因为「应用」是**这一轮回答**的收尾动作，
-/// 不是整页的导航。放在气泡里还顺带说明它属于哪一条，打量删改时不必回头翻列表。
+/// 入口从右上角的「⋯」搬到气泡里，是因为这是**这一轮回答**的收尾动作，
+/// 不是整页的导航。放在气泡里还顺带说明它属于哪一条。
+///
+/// 按钮文字是「查看改动」而不是「应用」：应用不可撤销（覆盖没有旧副本），
+/// 而用户在点之前根本不知道改了什么。让第一步是「看」，第二步才是「确认」，
+/// 比把两件事压缩成一颗「应用」安全得多。
 class PendingApplyButton extends StatefulWidget {
   const PendingApplyButton({
     super.key,
@@ -1784,28 +1794,37 @@ class PendingApplyButton extends StatefulWidget {
 class _PendingApplyButtonState extends State<PendingApplyButton> {
   var _busy = false;
   var _done = false;
+  var _dismissed = false;
 
-  Future<void> _apply() async {
-    if (_busy || _done) return;
+  Future<void> _review() async {
+    if (_busy || _done || _dismissed) return;
     setState(() => _busy = true);
-    final error = await widget.controller.applyPending(widget.ref.id);
+    final outcome = await showPendingReview(
+      context,
+      widget.controller,
+      id: widget.ref.id,
+      target: widget.ref.target,
+      changeLabel: widget.ref.label,
+    );
     if (!mounted) return;
     setState(() {
       _busy = false;
-      _done = error == null;
+      _done = outcome == PendingReviewOutcome.applied;
+      _dismissed = outcome == PendingReviewOutcome.dismissed;
     });
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-      content: Text(error ?? '已应用：${widget.ref.label} ${widget.ref.target}'),
-    ));
   }
 
   @override
   Widget build(BuildContext context) {
     return AiChatCell.action(
       context: context,
-      label: _done ? '已应用' : '应用',
+      label: _done
+          ? '已应用'
+          : _dismissed
+              ? '已丢弃'
+              : '查看改动',
       busy: _busy,
-      onPressed: _done ? null : _apply,
+      onPressed: _done || _dismissed ? null : _review,
       note: '${widget.ref.label} · ${widget.ref.target}',
     );
   }

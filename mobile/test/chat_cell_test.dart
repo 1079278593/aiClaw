@@ -66,7 +66,7 @@ void main() {
     });
   });
 
-  testWidgets('回答里带提案时，气泡内直接给出「应用」', (tester) async {
+  testWidgets('回答里带提案时，气泡内先给「查看改动」而不是直接应用', (tester) async {
     final controller = AppController();
     controller.machine.selectSession('s1');
     controller
@@ -76,9 +76,39 @@ void main() {
         .add(_withProposal('20261206T023512-ab3'));
     await _pump(tester, controller);
 
-    expect(find.text('应用'), findsOneWidget);
+    // 入口是「看」，不是「改」：应用不可撤销，点之前得先读一遍。
+    expect(find.text('查看改动'), findsOneWidget);
+    expect(find.text('应用'), findsNothing);
     // 按钮旁边说明它属于哪一条提案，不必回头翻列表。
     expect(find.text('修改 · reflections/认知/某篇.md'), findsOneWidget);
+
+    // 点开是 base / proposed 两份对比，确认按钮在那张页上。
+    await tester.tap(find.text('查看改动'));
+    await tester.pump();
+    expect(find.text('查看改动'), findsOneWidget);
+  });
+
+  testWidgets('等待生成时气泡在左、且只有一条助手气泡', (tester) async {
+    final controller = AppController();
+    controller.machine.selectSession('s1');
+    final runtime = controller.machine.runtimeOf('s1');
+    runtime.messages.add(DisplayMessage(id: 'u1', role: 'user', text: '帮我改一下那篇'));
+    // 发送时客户端自己先占位（不等服务端 chatStart）。
+    controller.machine.beginTurn('s1');
+    expect(runtime.messages.where((m) => m.role == 'assistant'), hasLength(1));
+
+    await _pump(tester, controller);
+    expect(find.text('正在生成'), findsOneWidget);
+
+    // 服务端 chatStart 到了：认领这条占位，不新插一条。
+    runtime.isStreaming = true;
+    runtime.awaitingReply = false;
+    runtime.currentRunId = 'run-9';
+    runtime.lastSequence = 0;
+    runtime.messages.last.runId = 'run-9';
+    await tester.pump();
+    expect(runtime.messages.where((m) => m.role == 'assistant'), hasLength(1));
+    expect(find.text('正在生成'), findsOneWidget);
   });
 
   testWidgets('没有提案的回答里不放按钮', (tester) async {
@@ -91,7 +121,7 @@ void main() {
         .add(DisplayMessage(id: 'a1', role: 'assistant', text: '他当时什么反应？'));
     await _pump(tester, controller);
 
-    expect(find.text('应用'), findsNothing);
+    expect(find.text('查看改动'), findsNothing);
   });
 
   testWidgets('生成中还没吐出正文时，气泡里有「正在生成」', (tester) async {

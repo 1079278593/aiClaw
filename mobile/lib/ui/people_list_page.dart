@@ -269,7 +269,9 @@ class _PeopleListPageState extends State<PeopleListPage> {
         if (!widget.embedded)
           Padding(
             padding: const EdgeInsets.only(left: AiSpace.s2),
-            child: Text('人物', style: theme.textTheme.titleMedium),
+            // 和其它首页的 AppBar 标题同一档（见 `AiPageTitle`）：
+            // 以前这里是 `titleMedium`（16），比「会话」「心得」小两号。
+            child: Text('人物', style: AiPageTitle.of(theme)),
           ),
         const Spacer(),
         _sortButton(theme),
@@ -289,7 +291,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(height: 48, child: bar),
+            SizedBox(height: AiPageTitle.height, child: bar),
             Expanded(child: _body(theme)),
           ],
         ),
@@ -301,7 +303,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(height: 48, child: bar),
+            SizedBox(height: AiPageTitle.height, child: bar),
             Expanded(child: _body(theme)),
           ],
         ),

@@ -81,8 +81,14 @@ void main() {
     await _pump(tester, controller);
 
     // 和其它首页一致：左边说这是哪一页，右边放这一页能做的事。
+    // 字号也必须一致——人物页是唯一自绘顶栏，曾经写成 titleMedium（16），
+    // 比「会话」「心得」的 AppBar 标题（18）小两号，切页时像换了套字体。
     final title = find.text('人物');
     expect(title, findsOneWidget);
+    final style = tester.widget<Text>(title).style!;
+    expect(style.fontSize, AiFont.title,
+        reason: '人物标题应与其它首页的 AppBar 标题同档（AiFont.title）');
+
     final sort = find.byIcon(Icons.schedule);
     final create = find.byIcon(Icons.person_add_alt);
     expect(sort, findsOneWidget);

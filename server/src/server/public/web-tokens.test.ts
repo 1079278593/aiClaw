@@ -155,15 +155,17 @@ describe("Web 主题 token", () => {
     }
   });
 
-  it("圆角收敛成四档，不再出现十几种碎值", () => {
+  it("圆角一律走 token，不再出现裸 px", () => {
+    // 以前这里断言「只剩 2px 一个裸值」，因为那时组件还在自己写 `border-radius`。
+    // 圆角收敛成 `--radius-*` 之后，组件里应该**一个裸 px 都没有**：
+    // 有，就说明有人又绕开 token 直接写了个数字。
     const radii = new Set<string>();
     for (const file of FILES) {
       for (const m of css[file].matchAll(/border-radius:\s*([^;{}]+);/g)) {
-        for (const token of m[1].match(/\b\d+px\b/g) ?? []) radii.add(token);
+        for (const token of m[1].match(/\b\d+px\b/g) ?? []) radii.add(`${file}: ${token}`);
       }
     }
-    // 2px 留给进度条那种细长元素（8px 会变成胶囊）。
-    expect([...radii].sort()).toEqual(["2px"]);
+    expect([...radii].sort()).toEqual([]);
   });
 
   it("间距走 8 点网格，不留 5 / 7 / 9 / 10 / 11 这类随手值", () => {

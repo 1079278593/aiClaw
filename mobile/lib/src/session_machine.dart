@@ -90,6 +90,11 @@ class SessionMachine {
     final runtime = current;
     if (sessionId == null || runtime == null) return;
     _send({'type': 'cancelChat', 'sessionId': sessionId});
+    // 还在等服务端开跑的阶段就取消：服务端可能压根没起这一轮，
+    // 那条占位气泡就等不到 `chatCancelled` 来收尾，这里直接撤掉。
+    if (runtime.awaitingReply && !runtime.isStreaming) {
+      abandonTurn(sessionId);
+    }
     final pending = runtime.pendingPermission;
     if (pending != null) {
       _send({
@@ -200,6 +205,18 @@ class SessionMachine {
       runtime.currentRunId = event['runId'] as String?;
       runtime.lastSequence = (event['sequence'] as num?)?.toInt() ?? 0;
       runtime.isStreaming = true;
+      // 发送时（`beginTurn`）已经就地放了一条空的助手气泡，就是为了让「等待
+      // 生成」有一个稳定的落点。这里复用它，不要再插一条新的：
+      //
+      // 以前每次都是在这里 `messages.add`，而用户气泡和它之间隔着一次网络往返。
+      // 那段时间列表里只有一条自己发的消息，等 `chatStart` 到了才冒出第二条——
+      // 界面上就是「发完什么都不动，然后闪了一下，再开始输出」。换成复用之后，
+      // 气泡在按发送的那一帧就存在，位置、朝向、宽度全程不变。
+      final placeholder = _takeAwaitingBubble(runtime);
+      if (placeholder != null) {
+        placeholder.runId = event['runId'] as String?;
+        return;
+      }
       runtime.messages.add(DisplayMessage(
         id: 'run-${event['runId']}',
         role: 'assistant',
@@ -249,11 +266,13 @@ class SessionMachine {
           assistant?.text = event['fullResponse'] as String;
         }
         runtime.isStreaming = false;
+        runtime.awaitingReply = false;
       case 'chatCancelled':
         if (event['fullResponse'] is String) {
           assistant?.text = event['fullResponse'] as String;
         }
         runtime.isStreaming = false;
+        runtime.awaitingReply = false;
         runtime.pendingPermission = null;
         if (runtime == current) permissionVisible = false;
     }
@@ -262,12 +281,14 @@ class SessionMachine {
   void _applyError(SessionRuntime runtime, Map<String, Object?> event) {
     final sequence = event['sequence'];
     if (sequence == null) {
+      runtime.awaitingReply = false;
       runtime.errorMessage = event['message'] as String? ?? '错误';
       return;
     }
     if (!_acceptStream(runtime, event)) return;
     runtime.lastSequence = (sequence as num).toInt();
     runtime.isStreaming = false;
+    runtime.awaitingReply = false;
     runtime.errorMessage = event['message'] as String? ?? '错误';
   }
 
@@ -280,8 +301,57 @@ class SessionMachine {
     return true;
   }
 
-  DisplayMessage? _assistantForRun(SessionRuntime runtime, String? runId) {
-    for (final message in runtime.messages.reversed) {
+  /// 发出一轮消息后立刻调：把「正在生成」的落点摆好。
+  ///
+  /// 服务端的 `chatStart` 要等这一轮真的开始跑才发得回来（中间还有连模型的
+  /// 往返）。如果只在收到 `chatStart` 时插气泡，按完发送到那一刻之间界面上
+  /// 什么都不动——用户看到的就是「发完没反应」。所以位置由客户端先占住，
+  /// `chatStart` 到了再认领这条气泡（见 `_apply` 的 `chatStart` 分支）。
+  ///
+  /// 返回的 id 留给调用方在失败时把气泡撤掉。
+  String? beginTurn(String sessionId) {
+    final runtime = runtimeOf(sessionId);
+    runtime.awaitingReply = true;
+    final id = 'local-reply-${DateTime.now().microsecondsSinceEpoch}';
+    runtime.awaitingBubbleId = id;
+    runtime.messages.add(DisplayMessage(id: id, role: 'assistant'));
+    // 同一会话里如果还留着上一条没被认领的占位，一并清掉，别叠出两条。
+    runtime.messages.removeWhere((message) =>
+        message.role == 'assistant' &&
+        message.id != id &&
+        message.id.startsWith('local-reply-') &&
+        message.text.isEmpty &&
+        message.reasoning.isEmpty &&
+        message.tools.isEmpty);
+    _emit();
+    return id;
+  }
+
+  /// 这一轮没发出去（断线、模型不支持图片等）：撤掉占位气泡。
+  void abandonTurn(String sessionId) {
+    final runtime = runtimeOf(sessionId);
+    runtime.awaitingReply = false;
+    final id = runtime.awaitingBubbleId;
+    runtime.awaitingBubbleId = null;
+    if (id != null) {
+      runtime.messages.removeWhere((message) => message.id == id);
+    }
+    _emit();
+  }
+
+  /// 认领等待中的那条空助手气泡；没有就返回 null（走原来的新建路径）。
+  DisplayMessage? _takeAwaitingBubble(SessionRuntime runtime) {
+    final id = runtime.awaitingBubbleId;
+    runtime.awaitingReply = false;
+    runtime.awaitingBubbleId = null;
+    if (id == null) return null;
+    for (final message in runtime.messages) {
+      if (message.id == id) return message;
+    }
+    return null;
+  }
+
+  DisplayMessage? _assistantForRun(SessionRuntime runtime, String? runId) {    for (final message in runtime.messages.reversed) {
       if (message.role == 'assistant' && message.runId == runId) return message;
     }
     return null;
@@ -298,6 +368,20 @@ class SessionMachine {
 class SessionRuntime {
   final List<DisplayMessage> messages = [];
   bool isStreaming = false;
+
+  /// 这一轮还没结束（不管是已经开跑，还是刚发出去在等 `chatStart`）。
+  /// 「再按一次就是停止」这类判断都该用它，只看 `isStreaming` 会漏掉等待期。
+  bool get isBusy => isStreaming || awaitingReply;
+
+  /// 已经发出、但服务端还没回 `chatStart` 的那一小段。
+  ///
+  /// 这一帧起界面上就该有「正在生成」，否则按完发送到第一个事件之间
+  /// 界面上什么都不会动（见 [SessionMachine.beginTurn]）。
+  bool awaitingReply = false;
+
+  /// 等待期间那条空的助手气泡的 id；`chatStart` 到了就把它认领成这一次回复。
+  String? awaitingBubbleId;
+
   String? currentRunId;
   int lastSequence = 0;
   final List<Map<String, Object?>> pendingEvents = [];

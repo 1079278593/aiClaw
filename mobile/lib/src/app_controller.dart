@@ -571,7 +571,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       return false;
     }
-    if (runtime?.isStreaming == true) {
+    if (runtime?.isBusy == true) {
       machine.cancelCurrent();
       return true;
     }
@@ -639,6 +639,9 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final preview = person != null ? person.previewPath : (attachDocument ? openDocument?.path : null);
     final selection = person != null ? person.selectedText : (attachDocument ? selectedPreviewText : null);
+    // 先把「正在生成」的落点占住，再发出去：这两件事必须在同一帧发生，
+    // 否则按完发送到服务端 `chatStart` 回来之间，界面上什么都没动。
+    machine.beginTurn(sessionId);
     socket.send(chatMessagePayload(
       sessionId: sessionId,
       content: outgoing.trim(),

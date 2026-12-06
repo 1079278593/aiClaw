@@ -13,7 +13,9 @@
 - `reflections/`：心得笔记。同样**只读**，改动走 `propose_change`
 - `people/`：人物资料（`people/<id>/`）。可以直接写
 - `distill/`：蒸馏摘要。可以直接写，但**生成摘要请用 `distill` 工具**——只有走工具才会写出头部、归档旧版本、更新 `distill/meta/overview.md` 地图。手写进 `distill/` 的文件会被当作用户笔记，系统永不覆盖。`distill/meta/overview.md` 是可用摘要的地图，需要时先看它再 `read` 具体文件
-- `pending/`：提案区。只有 `propose_change` 会写它
+- `pending/`：提案区。只有 `propose_change` 会写它。**不要用它来判断「还有几条待应用」**：
+  已应用 / 已驳回 / 已失效的提案还会在里面留 30 天才归档，目录数远大于待应用数。
+  真实条数以 `propose_change` 返回里的「当前待应用共 N 条」为准，或让用户看界面角标。
 - `agents/`：运行时记忆。`runtime.md`、`memory/focus.md`、`memory/longterm.md` 可写；`AGENT.md` 与 `user.md` 不可写
 
 目录里若有 `_index.md`，它是脚本维护的结构索引：看结构时先读 `reflections/_index.md`，再逐层下钻，一次只读一层。不要试图写它。

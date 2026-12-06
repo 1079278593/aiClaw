@@ -32,7 +32,12 @@ class DisplayMessage {
   final String role;
   String text;
   String reasoning;
-  final String? runId;
+
+  /// 这一条属于服务端哪一次 run。
+  ///
+  /// 非 final：发送时先摆一条空的助手气泡（那时还不知道 `runId`），
+  /// 收到 `chatStart` 再把它认领过来。见 `SessionMachine.beginTurn`。
+  String? runId;
 
   /// 语音占位气泡：正在等 `/api/asr/transcribe` 返回。
   ///

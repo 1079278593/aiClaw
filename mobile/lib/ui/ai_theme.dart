@@ -40,6 +40,28 @@ abstract final class AiCardRow {
   }
 }
 
+/// 首页顶栏标题的**唯一**来源。
+///
+/// 会话 / 心得 / 文档三个首页用的是 `AppBar`，字号来自
+/// `appBarTheme.titleTextStyle`（`AiFont.title` = 18，w600）。人物首页因为
+/// 顶栏里还要放「排序 + 新建」，所以是自绘的一行——但它当时写的是
+/// `titleMedium`（16），于是四个首页并排切换时，只有「人物」两个字小两号、
+/// 也轻一点。这正是「字体好像不对」的来源：不是字体家族错了，是字号档错了。
+///
+/// 自绘顶栏不要再自己挑 `textTheme` 的哪一档，直接用这个，和 `AppBar` 对齐。
+abstract final class AiPageTitle {
+  /// 顶栏高度。和 `AppBar(toolbarHeight: 48)` 一致，页面之间不会跳。
+  static const height = 48.0;
+
+  /// 标题文字样式。取值与 `appBarTheme.titleTextStyle` 相同。
+  static TextStyle of(ThemeData theme) => TextStyle(
+        fontFamily: theme.appBarTheme.titleTextStyle?.fontFamily,
+        fontSize: AiFont.title,
+        fontWeight: FontWeight.w600,
+        color: theme.colorScheme.onSurface,
+      );
+}
+
 /// [ColorScheme] 没有槽位、但两端都需要的那几个角色（design/02 角色槽位表里
 /// 标了「无」的行）。
 ///
