@@ -233,7 +233,7 @@ void main() {
 
   test('token 层：圆角与间距都是 8 点网格上的四档', () {
     expect([AiRadius.small, AiRadius.button, AiRadius.card, AiRadius.sheet],
-        [8, 10, 14, 20]);
+        [4, 8, 12, 20]);
     expect([AiSpace.s1, AiSpace.s2, AiSpace.s3, AiSpace.s4], [8, 16, 24, 32]);
   });
 }

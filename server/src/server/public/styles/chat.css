@@ -3,7 +3,7 @@
     .composer-right {
       display: flex;
       align-items: center;
-      gap:var(--space-2);
+      gap: var(--space-2);
       min-width: 0;
     }
 
@@ -16,7 +16,7 @@
       width: 30px;
       height: 30px;
       cursor: pointer;
-      font-size: 16px;
+      font-size: var(--font-lg);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -40,27 +40,27 @@
       align-items: center;
       justify-content: center;
       color: var(--text2);
-      font-size: 14px;
+      font-size: var(--font-md);
     }
 
 
     .reasoning-block,
     .tool-block {
-      margin: 10px 0 12px;
+      margin: var(--space-2) 0 var(--space-3);
       border: none;
       border-radius: 0;
-      font-size: 14px;
+      font-size: var(--font-md);
       background: transparent;
     }
 
     .loop-progress-badge {
       display: inline-block;
-      margin: 0 0 6px;
-      padding:2px 8px;
+      margin: 0 0 var(--space-2);
+      padding: 2px var(--space-2);
       border-radius: var(--radius-sm);
       background: var(--muted);
       color: var(--muted);
-      font-size: 12px;
+      font-size: var(--font-xs);
       font-variant-numeric: tabular-nums;
       user-select: none;
     }
@@ -71,23 +71,23 @@
        following margin-top — for the gap to actually become smaller. */
 
     /* reasoning → tool (direct, when no text between them — need BOTH sides) */
-    .reasoning-block:has(+ .tool-block)         { margin-bottom: 12px; }
-    .reasoning-block + .tool-block              { margin-top: 12px; }
+    .reasoning-block:has(+ .tool-block)         { margin-bottom: var(--space-3) }
+    .reasoning-block + .tool-block              { margin-top: var(--space-3) }
 
-    /* reasoning → text (text-segment already has margin:0, only preceding needed) */
-    .reasoning-block:has(+ .text-segment)       { margin-bottom: 12px; }
+    /* reasoning → text (text-segment already has margin: 0, only preceding needed) */
+    .reasoning-block:has(+ .text-segment)       { margin-bottom: var(--space-3) }
 
     /* text → tool */
-    .text-segment + .tool-block                 { margin-top: 12px; }
+    .text-segment + .tool-block                 { margin-top: var(--space-3) }
 
     /* tool → tool (consecutive — need BOTH sides) */
-    .tool-block:has(+ .tool-block)              { margin-bottom: 12px; }
-    .tool-block + .tool-block                   { margin-top: 12px; }
-    .tool-block:last-child                      { margin-bottom: 12px; }
+    .tool-block:has(+ .tool-block)              { margin-bottom: var(--space-3) }
+    .tool-block + .tool-block                   { margin-top: var(--space-3) }
+    .tool-block:last-child                      { margin-bottom: var(--space-3) }
 
     /* tool → reasoning (between rounds — need BOTH sides) */
-    .tool-block:has(+ .reasoning-block)         { margin-bottom: 12px; }
-    .tool-block + .reasoning-block              { margin-top: 12px; }
+    .tool-block:has(+ .reasoning-block)         { margin-bottom: var(--space-3) }
+    .tool-block + .reasoning-block              { margin-top: var(--space-3) }
 
     /* In concise mode, retain the latest live process step only.  Completed
        process steps are kept in the DOM so the full view can be restored. */
@@ -106,7 +106,7 @@
     }
 
     html[data-show-process="false"] .message.assistant.is-streaming .process-latest ~ .message-content .typing-dots {
-      margin: 8px 0 0;
+      margin: var(--space-2) 0 0;
     }
 
     /* Summary labels use a smaller type size than streamed reply text. */
@@ -118,22 +118,22 @@
       display: block;
     }
 
-    /* Prevent .markdown-body p { margin: 0.58em 0 } (layout.css L272) from
+    /* Prevent .markdown-body p { margin: 0.58em 0 } (layout.css L272) from;
        creating phantom blank lines inside text areas.  Use a compound
        selector to beat the single-class specificity (0,2,1 > 0,1,1). */
     .text-segment.markdown-body p,
-    .message-content.markdown-body p            { margin: 0; }
+    .message-content.markdown-body p            { margin: 0 }
 
     .cancelled-mark {
       color: var(--muted);
       font-style: italic;
-      font-size: 13px;
+      font-size: var(--font-sm);
     }
 
 
     .reasoning-block summary,
     .tool-block summary {
-      padding:0;
+      padding: 0;
       cursor: pointer;
       background: transparent;
       color: var(--text);
@@ -141,7 +141,7 @@
       list-style: none;
       display: flex;
       align-items: center;
-      gap:var(--space-2);
+      gap: var(--space-2);
       min-width: 0;
       font-weight: 650;
     }
@@ -149,7 +149,7 @@
 
     .details-caret {
       color: var(--muted);
-      font-size: 18px;
+      font-size: var(--font-title);
       line-height: 1;
       margin-left: 2px;
       transition: transform 0.15s, color 0.15s;
@@ -178,9 +178,9 @@
       color: var(--text);
       border: none;
       border-radius: var(--radius-full);
-      padding:0;
+      padding: 0;
       font-family: inherit;
-      font-size: 12px;
+      font-size: var(--font-xs);
       line-height: 1.35;
       font-weight: 700;
     }
@@ -189,9 +189,9 @@
       background: transparent;
       color: var(--text);
       border: none;
-      padding:0 2px 0 0;
+      padding: 0 2px 0 0;
       font-family: inherit;
-      font-size: 12px;
+      font-size: var(--font-xs);
       line-height: 1.35;
       font-weight: 500;
       letter-spacing: 0.03em;
@@ -208,9 +208,9 @@
       background: transparent;
       color: var(--text);
       border: none;
-      padding:0 2px 0 0;
+      padding: 0 2px 0 0;
       font-family: inherit;
-      font-size: 12px;
+      font-size: var(--font-xs);
       line-height: 1.35;
       font-weight: 500;
       max-width: 282px;
@@ -224,12 +224,12 @@
 
     .reasoning-content,
     .tool-block-result {
-      margin: 8px 0 0 0;
-      padding:8px 12px;
+      margin: var(--space-2) 0 0 0;
+      padding: var(--space-2) var(--space-3);
       white-space: pre-wrap;
       word-break: break-word;
       color: var(--text);
-      font-size: 13px;
+      font-size: var(--font-sm);
       line-height: 1.55;
       border: 1px solid rgba(185, 173, 143, 0.42);
       border-radius: var(--radius-md);
@@ -263,7 +263,7 @@
       align-items: center;
       justify-content: center;
       z-index: 20;
-      padding:24px;
+      padding: 24px;
     }
 
     #usage-modal.open,
@@ -278,7 +278,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       box-shadow: 0 10px 28px rgba(88, 110, 117, 0.14);
-      padding:16px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
     }
@@ -291,7 +291,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       box-shadow: 0 10px 28px rgba(88, 110, 117, 0.14);
-      padding:16px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
     }
@@ -332,15 +332,15 @@
     #command-picker-popover-header {
       display: flex;
       align-items: center;
-      padding:8px 14px 8px;
+      padding: var(--space-2) 14px var(--space-2);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
-      margin-bottom: 6px;
+      margin-bottom: var(--space-2);
     }
 
     #file-picker-popover-header strong,
     #command-picker-popover-header strong {
-      font-size: 16px;
+      font-size: var(--font-lg);
       font-weight: 700;
       color: var(--text2);
     }
@@ -356,9 +356,9 @@
 
     #file-picker-empty,
     #command-picker-empty {
-      font-size: 13px;
+      font-size: var(--font-sm);
       color: var(--text2);
-      padding:14px;
+      padding: 14px;
     }
 
 
@@ -375,7 +375,7 @@
     .command-picker-item {
       display: flex;
       align-items: center;
-      padding:8px 14px;
+      padding: var(--space-2) 14px;
       cursor: pointer;
       border-bottom: 1px solid rgba(185, 173, 143, 0.28);
       user-select: none;
@@ -388,7 +388,7 @@
     .command-picker-item.focused { background: var(--picker-focus-bg); }
 
     .file-picker-item span {
-      font-size: 13px;
+      font-size: var(--font-sm);
       color: var(--text2);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -399,17 +399,17 @@
     .command-picker-item {
       flex-direction: column;
       align-items: stretch;
-      gap:var(--space-1);
+      gap: var(--space-1);
     }
 
     .command-picker-name {
-      font-size: 13px;
+      font-size: var(--font-sm);
       font-weight: 700;
       color: var(--text2);
     }
 
     .command-picker-preview {
-      font-size: 12px;
+      font-size: var(--font-xs);
       color: var(--text);
       white-space: nowrap;
       overflow: hidden;
@@ -435,29 +435,29 @@
       display: none;
       flex-direction: column;
       overflow: hidden;
-      padding:16px 16px 14px;
-      gap:var(--space-3);
+      padding: 16px 16px 14px;
+      gap: var(--space-3);
     }
 
     #tool-permission-dialog.open { display: flex; }
 
     #tool-permission-title {
-      font-size: 15px;
+      font-size: var(--font-base);
       font-weight: 700;
       color: var(--text1);
     }
 
     #tool-permission-body {
-      font-size: 13px;
+      font-size: var(--font-sm);
       color: var(--text2);
       display: flex;
       flex-direction: column;
-      gap:6px;
+      gap: var(--space-2);
     }
 
     #tool-permission-body .perm-row {
       display: flex;
-      gap:var(--space-2);
+      gap: var(--space-2);
     }
 
     #tool-permission-body .perm-label {
@@ -470,36 +470,36 @@
       color: var(--text1);
       word-break: break-all;
       font-family: inherit;
-      font-size: 12px;
+      font-size: var(--font-xs);
       background: rgba(0,0,0,0.05);
       border-radius: var(--radius-sm);
-      padding:1px 4px;
+      padding: 1px var(--space-1);
     }
 
     #tool-permission-actions {
       display: flex;
-      gap:var(--space-2);
+      gap: var(--space-2);
       justify-content: flex-end;
     }
 
     #tool-permission-deny {
-      padding:6px 16px;
+      padding: var(--space-2) 16px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
       background: transparent;
       color: var(--text2);
       cursor: pointer;
-      font-size: 13px;
+      font-size: var(--font-sm);
     }
 
     #tool-permission-allow {
-      padding:6px 16px;
+      padding: var(--space-2) 16px;
       border-radius: var(--radius-sm);
       border: none;
       background: var(--perm-allow-bg);
       color: var(--perm-allow-text);
       cursor: pointer;
-      font-size: 13px;
+      font-size: var(--font-sm);
       font-weight: 600;
     }
 
@@ -512,13 +512,13 @@
     .toggle-wrap {
       display: flex;
       align-items: center;
-      gap:var(--space-1);
-      font-size: 12px;
+      gap: var(--space-1);
+      font-size: var(--font-xs);
       color: var(--text2);
       cursor: pointer;
       user-select: none;
-      margin-left: 10px;
-      margin-right: 10px;
+      margin-left: var(--space-2);
+      margin-right: var(--space-2);
     }
 
     .toggle-wrap input[type="checkbox"] { display: none; }
@@ -556,13 +556,13 @@
     .message-image-row {
       display: flex;
       flex-wrap: wrap;
-      gap:6px;
-      margin-top: 6px;
+      gap: var(--space-2);
+      margin-top: var(--space-2);
     }
 
-    .message-image-row + .user-message-text { margin-top: 6px; }
+    .message-image-row + .user-message-text { margin-top: var(--space-2) }
 
-    .message-content > .message-image-row:first-child { margin-top: 0; }
+    .message-content > .message-image-row:first-child { margin-top: 0 }
 
     .message-image-thumb {
       display: block;
@@ -583,8 +583,8 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap:var(--space-2);
-      padding:32px;
+      gap: var(--space-2);
+      padding: 32px;
       background: rgba(10, 14, 22, 0.78);
       backdrop-filter: blur(4px);
       cursor: zoom-out;
@@ -612,7 +612,7 @@
       max-width: calc(100vw - 64px);
       overflow: hidden;
       color: rgba(255, 255, 255, 0.78);
-      font-size: 12px;
+      font-size: var(--font-xs);
       text-overflow: ellipsis;
       white-space: nowrap;
     }

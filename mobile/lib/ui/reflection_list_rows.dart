@@ -48,7 +48,7 @@ class ReflectionFolderRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: AiCardRow.minHeight),
           child: Padding(
             // 12 是卡片内边距；每深一层再缩进 16，层级一眼可读。
-            padding: EdgeInsets.fromLTRB(12.0 + depth * AiSpace.s2, 12, 8, 12),
+            padding: EdgeInsets.fromLTRB(12.0 + depth * AiSpace.s2, AiSpace.snug, AiSpace.s1, AiSpace.snug),
             child: Row(
               children: [
                 // 线条风格，和其它列表的图标一套；不要用填充的黄色文件夹，
@@ -66,7 +66,7 @@ class ReflectionFolderRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AiSpace.s1),
                 Text(
                   '$noteCount',
                   style: theme.textTheme.labelSmall?.copyWith(
@@ -163,7 +163,7 @@ class ReflectionNoteRow extends StatelessWidget {
                     ),
                   ),
                   if (when.isNotEmpty) ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AiSpace.s1),
                     Text(
                       when,
                       style: theme.textTheme.labelSmall?.copyWith(

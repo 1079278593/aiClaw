@@ -189,7 +189,7 @@ class _ConnectPageState extends State<ConnectPage> {
   Widget _errorBanner(ThemeData theme) {
     final scheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.snug, vertical: AiSpace.s1),
       decoration: BoxDecoration(
         color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(AiRadius.small),
@@ -197,7 +197,7 @@ class _ConnectPageState extends State<ConnectPage> {
       child: Row(
         children: [
           Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-          const SizedBox(width: 8),
+          const SizedBox(width: AiSpace.s1),
           Expanded(
             child: Text(
               _error!,
@@ -218,7 +218,7 @@ class _ConnectPageState extends State<ConnectPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, AiSpace.s1),
+          padding: const EdgeInsets.fromLTRB(AiSpace.half, 0, AiSpace.half, AiSpace.s1),
           child: Text(
             '账号',
             style: theme.textTheme.labelMedium?.copyWith(
@@ -266,7 +266,7 @@ class _ConnectPageState extends State<ConnectPage> {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AiSpace.snug),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -286,14 +286,14 @@ class _ConnectPageState extends State<ConnectPage> {
                           ),
                         ),
                         if (current) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: AiSpace.s1),
                           Text(
                             '上次使用',
                             style: theme.textTheme.labelSmall?.copyWith(color: tokens.muted),
                           ),
                         ],
                         if (!account.hasToken) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: AiSpace.s1),
                           Text(
                             '缺少令牌',
                             style: theme.textTheme.labelSmall?.copyWith(color: scheme.error),

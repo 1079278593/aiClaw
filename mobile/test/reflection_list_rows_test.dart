@@ -1,3 +1,4 @@
+import 'package:aiclaw_mobile/ui/ai_theme.dart';
 import 'package:aiclaw_mobile/ui/reflection_list_rows.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,7 +116,7 @@ void main() {
       expect(material.color, Theme.of(tester.element(find.text(label))).colorScheme.surfaceContainerLow,
           reason: '「$label」应该是卡片底色，不是页面底色');
       final shape = material.borderRadius as BorderRadius?;
-      expect(shape?.topLeft.x, 14, reason: '「$label」的圆角应统一为 AiRadius.card');
+      expect(shape?.topLeft.x, AiRadius.card, reason: '「$label」的圆角应统一为 AiRadius.card');
     }
   });
 

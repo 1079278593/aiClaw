@@ -325,7 +325,7 @@ class _PendingListState extends State<_PendingList> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, 6, 0),
+          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s1, 0),
           child: Row(
             children: [
               Expanded(
@@ -406,7 +406,7 @@ class _PendingListState extends State<_PendingList> {
     final base = '${_detail?['base'] ?? ''}';
     final proposed = '${_detail?['proposed'] ?? ''}';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AiSpace.s2, 4, AiSpace.s2, AiSpace.s2),
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.half, AiSpace.s2, AiSpace.s2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -447,7 +447,7 @@ class _PendingListState extends State<_PendingList> {
             color: AiTokens.of(context).muted,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AiSpace.half),
         Container(
           padding: const EdgeInsets.all(AiSpace.s1),
           constraints: const BoxConstraints(maxHeight: 180),

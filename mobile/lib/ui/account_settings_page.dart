@@ -400,7 +400,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                 ),
                 const SizedBox(height: AiSpace.s3),
                 const _SectionTitle('访问令牌'),
-                const SizedBox(height: 4),
+                const SizedBox(height: AiSpace.half),
                 _Hint('轮换后旧令牌立即失效。本机会改用新令牌，其他设备需要重新填写。'),
                 const SizedBox(height: AiSpace.s1),
                 OutlinedButton(
@@ -423,7 +423,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: AiSpace.s2, bottom: 6),
+      padding: const EdgeInsets.only(top: AiSpace.s2, bottom: AiSpace.s1),
       child: Text(text, style: theme.textTheme.titleSmall),
     );
   }
@@ -457,7 +457,7 @@ class _ErrorLine extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.snug, vertical: AiSpace.s1),
       decoration: BoxDecoration(
         color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(AiRadius.small),
@@ -465,7 +465,7 @@ class _ErrorLine extends StatelessWidget {
       child: Row(
         children: [
           Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-          const SizedBox(width: 8),
+          const SizedBox(width: AiSpace.s1),
           Expanded(
             child: Text(
               text,

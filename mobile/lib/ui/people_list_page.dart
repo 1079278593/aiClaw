@@ -278,7 +278,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
           tooltip: '新建人物',
           icon: const Icon(Icons.person_add_alt),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: AiSpace.half),
       ],
     );
     if (widget.embedded) {
@@ -383,7 +383,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
           ),
       ],
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.snug, vertical: AiSpace.s1),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -392,7 +392,7 @@ class _PeopleListPageState extends State<PeopleListPage> {
               size: 18,
               color: theme.colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: AiSpace.half),
             Text(
               byName ? '按称呼' : '最近',
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -450,7 +450,7 @@ class _PersonCard extends StatelessWidget {
                 name: person.name,
                 avatarPath: person.avatarPath,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: AiSpace.snug),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,7 +470,7 @@ class _PersonCard extends StatelessWidget {
                           ),
                         ),
                         if (when.isNotEmpty) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: AiSpace.s1),
                           Text(
                             when,
                             style: theme.textTheme.labelSmall?.copyWith(
@@ -530,9 +530,7 @@ class _SkeletonList extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        // 骨架条只有 8~10 高，用 AiRadius.small(8) 会变成胶囊；这里要的是
-        // 「一点点圆」的占位块，不是可交互元素，所以单独取 2。
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: BorderRadius.circular(AiRadius.hairline),
       ),
     );
     return ListView(
@@ -557,12 +555,12 @@ class _SkeletonList extends StatelessWidget {
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AiSpace.snug),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       bar(88, 14),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: AiSpace.s1),
                       bar(180, 10),
                     ],
                   ),

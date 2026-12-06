@@ -86,7 +86,7 @@ class _ReaderState extends State<_Reader> {
           Expanded(child: _preview ? _markdown(doc.content) : _editor()),
         if (doc.kind == 'image') Expanded(child: Center(child: _image(doc.content))),
         if (doc.kind != 'text' && doc.kind != 'image')
-          Expanded(child: Padding(padding: const EdgeInsets.all(24), child: Text(doc.content))),
+          Expanded(child: Padding(padding: const EdgeInsets.all(AiSpace.s3), child: Text(doc.content))),
       ],
     );
     final actions = [

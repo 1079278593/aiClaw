@@ -1,18 +1,18 @@
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding:0; }
-
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
       --md-font-family: system-ui, -apple-system, sans-serif;
-      --md-font-size: 15px;
+      --md-font-size: var(--font-base);
+    }
+
+    /* BEGIN generated colors */
+    :root {
       --bg: #eee8d5;
       --bg2: #e4decb;
       --bg3: #f4eedc;
       --bg4: #e8e1ce;
       --border: #c3bead;
       --border-strong: #aaa590;
-      /* --line / --surface-2 原来只被用、从没被定义（15 + 12 处），
-         深色主题下会落回写死的浅色兜底值，边框和底色直接破图。
-         这里补成真正的角色变量。 */
       --line: #cdc7b5;
       --surface-2: #e8e2cf;
       --surface-3: #ddd6c1;
@@ -30,8 +30,6 @@
       --text: #565c65;
       --text1: #414750;
       --text2: #626975;
-      /* 辅助文字按「压在最亮容器 #faf4e4 上 >=4.5」定值。
-         原来 #85877f 只有 3.31，时间戳一类小字发虚。 */
       --muted: #6e6f68;
       --accent: #d9772b;
       --accent-text: #ffffff;
@@ -44,7 +42,6 @@
       --success: #4c9b72;
       --success-soft: #ddf1e5;
       --shadow: 0 8px 28px rgba(65, 71, 80, 0.14);
-
       --bullet-dot: #717171;
       --status-connected: #4c9b72;
       --code-bg: #e4decb;
@@ -61,14 +58,15 @@
       --toggle-knob: #fffdf7;
       --token-warn-bg: #bd8c42;
       --token-caution-bg: #dfca83;
-
       --chat-header-bg: rgba(238, 232, 213, 0.92);
       --image-btn-bg: rgba(244, 238, 220, 0.72);
       --pending-image-bg: rgba(244, 238, 220, 0.52);
-
       --md-blockquote-bg: rgba(244, 238, 220, 0.82);
       --md-code-inline-bg: rgba(86, 92, 101, 0.1);
       --md-th-bg: rgba(244, 238, 220, 0.9);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
     }
 
     html[data-theme="daylight"] {
@@ -102,7 +100,6 @@
       --success: #4f9a69;
       --success-soft: #edf8f0;
       --shadow: 0 8px 28px rgba(31, 41, 55, 0.08);
-
       --bullet-dot: #4b5563;
       --status-connected: #4f9a69;
       --code-bg: #f6f7f9;
@@ -119,15 +116,16 @@
       --toggle-knob: #ffffff;
       --token-warn-bg: #e8a33a;
       --token-caution-bg: #fff3d6;
-
       --chat-header-bg: rgba(255, 255, 255, 0.92);
       --image-btn-bg: rgba(255, 255, 255, 0.72);
       --pending-image-bg: rgba(255, 255, 255, 0.52);
-
       --md-blockquote-bg: rgba(247, 248, 250, 0.86);
       --md-code-inline-bg: rgba(36, 87, 230, 0.08);
       --md-th-bg: rgba(247, 248, 250, 0.9);
       --danger-hover-bg: rgba(209, 82, 82, 0.1);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.16);
     }
 
     html[data-theme="monochrome"] {
@@ -161,7 +159,6 @@
       --success: #a7c39c;
       --success-soft: #2d382b;
       --shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
-
       --bullet-dot: #c8c8c8;
       --status-connected: #9fbd94;
       --code-bg: #303030;
@@ -178,13 +175,15 @@
       --toggle-knob: #292929;
       --token-warn-bg: #c7a652;
       --token-caution-bg: #453b24;
-
       --chat-header-bg: rgba(32, 32, 32, 0.92);
       --image-btn-bg: rgba(32, 32, 32, 0.72);
       --pending-image-bg: rgba(32, 32, 32, 0.52);
-
       --md-blockquote-bg: rgba(36, 36, 36, 0.88);
       --md-code-inline-bg: rgba(230, 230, 230, 0.12);
       --md-th-bg: rgba(41, 41, 41, 0.9);
       --danger-hover-bg: rgba(224, 138, 138, 0.14);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.32);
+      --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.48);
     }
+    /* END generated colors */

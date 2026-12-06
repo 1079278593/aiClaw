@@ -183,7 +183,7 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
               onPressed: _loading ? null : _load,
               icon: const Icon(Icons.refresh),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: AiSpace.half),
           ],
         ),
         body: Column(
@@ -234,7 +234,7 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
         : 0.0;
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 4),
+      padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.half),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -292,8 +292,8 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
     final scheme = theme.colorScheme;
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: AiSpace.s1),
+      margin: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.half),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.snug, vertical: AiSpace.s1),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(AiRadius.small),
@@ -333,7 +333,7 @@ class _ContextSourcesPageState extends State<ContextSourcesPage> {
                 onPressed: _saving ? null : _discard,
                 child: const Text('放弃'),
               ),
-            const SizedBox(width: 4),
+            const SizedBox(width: AiSpace.half),
             FilledButton(
               // 没有改动就禁用：避免空提交，与服务端「空更新是前端 bug」的判断一致。
               onPressed: dirty && !_saving ? _save : null,
@@ -368,9 +368,9 @@ class _SourceCard extends StatelessWidget {
         : 0.0;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: AiSpace.s1),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, AiSpace.s1),
+        padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.s1, AiSpace.snug, AiSpace.s1),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -417,7 +417,7 @@ class _SourceCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AiSpace.s1),
             ClipRRect(
               borderRadius: BorderRadius.circular(AiRadius.small),
               child: LinearProgressIndicator(
@@ -448,7 +448,7 @@ class _SourceCard extends StatelessWidget {
                 height: 1.45,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AiSpace.s1),
             if (source.editable)
               _Editor(
                 initial: draft ?? source.editText,
@@ -522,7 +522,7 @@ class _EditorState extends State<_Editor> {
       children: [
         if (widget.hint != null)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: AiSpace.s1),
             child: Text(
               widget.hint!,
               style: theme.textTheme.labelSmall?.copyWith(
@@ -603,7 +603,7 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1, vertical: 2),
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(AiRadius.small),

@@ -98,7 +98,7 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, AiSpace.s3, 4, AiSpace.s1),
+      padding: const EdgeInsets.fromLTRB(AiSpace.half, AiSpace.s3, AiSpace.half, AiSpace.s1),
       child: Text(
         text,
         style: theme.textTheme.labelMedium?.copyWith(
@@ -157,7 +157,7 @@ class _AccountCard extends StatelessWidget {
       child: Row(
         children: [
           Icon(Icons.dns_outlined, size: 20, color: scheme.onPrimaryContainer),
-          const SizedBox(width: 12),
+          const SizedBox(width: AiSpace.snug),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,7 +319,7 @@ class _VersionSectionState extends State<_VersionSection> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     Widget line(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s2, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s2, vertical: AiSpace.s1),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -436,7 +436,7 @@ class _UsagePageState extends State<UsagePage> {
         title: const Text('用量'),
         actions: [
           IconButton(onPressed: _flush, icon: const Icon(Icons.refresh), tooltip: '刷新统计'),
-          const SizedBox(width: 4),
+          const SizedBox(width: AiSpace.half),
         ],
       ),
       body: Column(
@@ -527,7 +527,7 @@ class _UsageRow extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.snug, vertical: AiSpace.s1),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AiRadius.card),

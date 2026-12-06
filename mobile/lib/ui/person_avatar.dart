@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
 /// 人物头像：有图用圆图，没有则用首字（与人物列表一致）。
 class PersonAvatar extends StatelessWidget {
   const PersonAvatar({
@@ -96,7 +97,7 @@ class PersonAvatar extends StatelessWidget {
         if (progress == null) return child;
         return ColoredBox(
           color: scheme.surfaceContainerHighest,
-          child: const Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))),
+          child: const Center(child: SizedBox(width: AiSpace.s2, height: AiSpace.s2, child: CircularProgressIndicator(strokeWidth: 2))),
         );
       },
     );

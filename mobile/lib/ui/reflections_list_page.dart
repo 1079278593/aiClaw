@@ -217,7 +217,7 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
             tooltip: '新建文件夹',
             icon: const Icon(Icons.create_new_folder_outlined),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AiSpace.half),
         ],
       ),
       body: Stack(
@@ -664,7 +664,7 @@ class _NotesPageState extends State<_NotesPage> {
             tooltip: '创建',
             icon: const Icon(Icons.note_add_outlined),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AiSpace.half),
         ],
       ),
       body: Column(
@@ -730,7 +730,7 @@ class _NotesPageState extends State<_NotesPage> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, 6, AiSpace.s1),
+              padding: const EdgeInsets.fromLTRB(AiSpace.s2, 0, AiSpace.s1, AiSpace.s1),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [

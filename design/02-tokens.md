@@ -40,7 +40,7 @@
 
 ## 三层在这个仓库怎么写
 
-**现在不引入 Style Dictionary、Figma Variables、JSON 流水线。** 它们做什么、什么时候才值得上，见文末「工具链」。够用的最小实现：
+**颜色、圆角、间距的改值入口是 [`tokens.json`](tokens.json)。** 改完运行 `node design/generate-tokens.mjs`，它重写 Web 的颜色变量、间距/圆角，以及 Flutter 的 `ai_theme_colors.g.dart`。三套主题（卡其 / 明亮 / 墨灰）都在这份 JSON 里。Style Dictionary、Figma Variables 仍然不上，见文末「工具链」。落点：
 
 | 层 | Web | Flutter |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ Flutter 侧的四个落点：
 | --- | --- | --- |
 | `aiTheme(controller)` | — | 三套主题的 `ColorScheme` + `AiTokens` + AppBar/Divider 默认值 |
 | `AiTokens.of(context)` | `ThemeExtension` | `ColorScheme` 没有的角色：`muted` / `success` / `warning` |
-| `AiRadius` | `abstract final class` | 圆角四档：8 / 10 / 14 / 20 |
+| `AiRadius` | `ai_theme_colors.g.dart`（由 tokens.json 生成） | 圆角四档：4 / 8 / 12 / 20 |
 | `AiSpace` | `abstract final class` | 间距四档：8 / 16 / 24 / 32 |
 
 新增组件只引用这四个名字，不写裸色号和裸 `EdgeInsets`。
@@ -171,7 +171,7 @@ ESLint 禁止裸色号同样先不上。`shell.css` 有 51 处 `var(--x, #hex)` 
 | `tokens.css` 与 `product.css` 双份定义，值冲突 | **已修（2026-11）**：颜色收敛到 `tokens.css`，`product.css` 只留排版/间距/圆角/阴影。修之前 daylight 冲突 15-20 个、monochrome 5-10 个 | **高 → 已解决** |
 | Web 变量用了但没定义 | **已修（2026-11）**：`--line` / `--surface-2` / `--warning` 等 12 个补齐，并删掉 4 个重命名后的别名（`--text3` / `--muted-foreground` / `--panel-bg` / `--card-bg`）。这些变量原来靠 `var(--x, #ddd)` 的浅色兜底活着，墨灰主题下就是浅色边框压深底 | **中 → 已解决**：测试断言「引用必有定义」 |
 | Flutter `ColorScheme` 只填 8 个槽位 | **已修**（2026-11）：`ai_theme.dart` 补齐 `outline` / `outlineVariant` / `surfaceContainer*` / `primaryContainer` / `onSurfaceVariant` / `errorContainer` 等，并挂 `AiTokens` 扩展补 `muted` / `success` / `warning`。修之前 `outline`→`onSurface`（分割线=正文色）、`surfaceContainerHighest`→`surface`（卡片=背景色）、`primaryContainer`→`primary`（选中态纯主色） | **高 → 已解决**：直接违反第三节「少用颜色」 |
-| 圆角无 token | **已修（2026-11）**：Web 归成四档（`--radius-sm/md/lg/xl` = 8/10/14/20）+ 三处特例（2px 进度条、50% 圆点）。修之前 109 处裸值、17 种圆角 | 中 → 已解决 |
+| 圆角无 token | **已修**：四档现为 `--radius-sm/md/lg/xl` = 4/8/12/20（`tokens.json` 的 `radius`）。修之前曾是 8/10/14/20，更早是 17 种裸值 | 中 → 已解决 |
 | 辅助文字对比度 | **已修（2026-11）**：三套主题 `muted` 都低于 4.5:1（卡其 3.31、明亮 3.18、墨灰 3.47），现在都压在最亮容器上不低于 4.5 | 中 → 已解决 |
 | 间距无 token（Flutter 侧） | 53 处裸 `EdgeInsets`；Flutter 已有 `AiSpace` 四档（8 / 16 / 24 / 32），但只有人物首页在用 | 中 |
 | 主题名 | 两端都是 `light(卡其) / daylight(明亮) / monochrome(墨灰)` | 无：已经对齐 |

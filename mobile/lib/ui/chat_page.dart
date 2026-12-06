@@ -544,7 +544,7 @@ class _ChatPageState extends State<ChatPage> {
                     child: Padding(
                       // 左右留 12 而不是 16：这一行在 320 宽屏上已经把 5 个 44 宽
                       // 按钮 + 「整理」排满，再收 4 就会溢出。
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, AiSpace.s1),
+                      padding: const EdgeInsets.fromLTRB(AiSpace.snug, 0, AiSpace.snug, AiSpace.s1),
                       child: Column(
                         children: [
                           if (widget.controller.attachDocument &&
@@ -569,7 +569,7 @@ class _ChatPageState extends State<ChatPage> {
                                 children: [
                                   for (final image in draftImages)
                                     Padding(
-                                      padding: const EdgeInsets.only(right: 8),
+                                      padding: const EdgeInsets.only(right: AiSpace.s1),
                                       child: Stack(
                                         children: [
                                           Image.memory(
@@ -642,7 +642,7 @@ class _ChatPageState extends State<ChatPage> {
                                       // 不接收指针，长按照旧交给外层。
                                       prefixIcon: !_inputFocused && _input.text.isEmpty
                                           ? const Padding(
-                                              padding: EdgeInsets.only(left: 12, right: 6),
+                                              padding: EdgeInsets.only(left: AiSpace.snug, right: AiSpace.s1),
                                               child: _VoiceHint(),
                                             )
                                           : null,
@@ -701,7 +701,7 @@ class _ChatPageState extends State<ChatPage> {
     final consult = widget.consult;
     final canOrganize = !streaming && consult != null && consult.canOrganize;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: AiSpace.half),
       child: Row(
         children: [
           // 整理只在人物-对话里存在：那时左边留出这个低频动作，
@@ -723,7 +723,7 @@ class _ChatPageState extends State<ChatPage> {
                   : null,
               style: TextButton.styleFrom(
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: AiSpace.half),
                 minimumSize: const Size(0, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
@@ -995,7 +995,7 @@ class _VoiceHint extends StatelessWidget {
       child: Row(
         children: [
           Icon(Icons.mic_none, size: 16, color: tokens.muted),
-          const SizedBox(width: 4),
+          const SizedBox(width: AiSpace.half),
           Expanded(
             child: Text(
               '轻点输入，长按说话',
@@ -1027,12 +1027,12 @@ class _JumpToLatest extends StatelessWidget {
         customBorder: const StadiumBorder(),
         onTap: onPressed,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: AiSpace.snug, vertical: AiSpace.s1),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.arrow_downward, size: 14),
-              const SizedBox(width: 4),
+              const SizedBox(width: AiSpace.half),
               Text('回到最新', style: Theme.of(context).textTheme.labelMedium),
             ],
           ),
@@ -1225,7 +1225,7 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: AiSpace.s1, bottom: 4),
+      padding: const EdgeInsets.only(left: AiSpace.s1, bottom: AiSpace.half),
       child: Text(
         text,
         style: Theme.of(context).textTheme.labelSmall
@@ -1391,7 +1391,7 @@ class _ThinkingChip extends StatelessWidget {
         child: Container(
           // 32 高 + 8 网格的内边距：触摸区够大，又不会把两行胶囊撑成三行。
           constraints: const BoxConstraints(minHeight: 32),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1, vertical: AiSpace.s1),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AiRadius.small),
             border: Border.all(
@@ -1470,7 +1470,7 @@ class _Row extends StatelessWidget {
               ),
               if (trailing != null) ...[const SizedBox(width: 6), trailing!],
               if (active && showCheck) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: AiSpace.half),
                 Icon(Icons.check, size: 16, color: scheme.primary),
               ],
             ],
@@ -1489,7 +1489,7 @@ class _VisionBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1, vertical: 1),
       decoration: BoxDecoration(
         color: scheme.secondaryContainer,
         borderRadius: BorderRadius.circular(AiRadius.small),
@@ -1517,7 +1517,7 @@ class _PermissionBar extends StatelessWidget {
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(AiSpace.snug),
         child: Row(
           children: [
             Expanded(child: Text('允许 $name ？')),
@@ -1647,8 +1647,8 @@ class _MessageTile extends StatelessWidget {
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(AiRadius.card),
       topRight: const Radius.circular(AiRadius.card),
-      bottomLeft: Radius.circular(mine ? AiRadius.card : 4),
-      bottomRight: Radius.circular(mine ? 4 : AiRadius.card),
+      bottomLeft: Radius.circular(mine ? AiRadius.card : AiRadius.small),
+      bottomRight: Radius.circular(mine ? AiRadius.small : AiRadius.card),
     );
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -1659,7 +1659,7 @@ class _MessageTile extends StatelessWidget {
             : null,
         child: Container(
           margin: const EdgeInsets.only(bottom: AiSpace.s1),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.s1, AiSpace.snug, AiSpace.s1),
           constraints: BoxConstraints(
             maxWidth: MediaQuery.sizeOf(context).width * 0.86,
           ),
@@ -1806,11 +1806,11 @@ class _Banner extends StatelessWidget {
     return Material(
       color: scheme.errorContainer,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.half, AiSpace.half, AiSpace.half),
         child: Row(
           children: [
             Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-            const SizedBox(width: 8),
+            const SizedBox(width: AiSpace.s1),
             Expanded(
               child: Text(
                 text,
@@ -1868,13 +1868,13 @@ MarkdownStyleSheet _markdownStyle(ThemeData theme) {
   );
   return MarkdownStyleSheet.fromTheme(theme).copyWith(
     p: body,
-    pPadding: const EdgeInsets.only(bottom: 6),
+    pPadding: const EdgeInsets.only(bottom: AiSpace.s1),
     h1: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
     h2: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
     h3: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-    h1Padding: const EdgeInsets.only(top: 8, bottom: 4),
-    h2Padding: const EdgeInsets.only(top: 8, bottom: 4),
-    h3Padding: const EdgeInsets.only(top: 6, bottom: 2),
+    h1Padding: const EdgeInsets.only(top: AiSpace.s1, bottom: AiSpace.half),
+    h2Padding: const EdgeInsets.only(top: AiSpace.s1, bottom: AiSpace.half),
+    h3Padding: const EdgeInsets.only(top: AiSpace.s1, bottom: 2),
     listBullet: body,
     code: theme.textTheme.bodySmall?.copyWith(
       fontFamily: 'Menlo',

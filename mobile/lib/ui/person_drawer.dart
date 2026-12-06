@@ -189,7 +189,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s1, 4),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s1, AiSpace.half),
             child: Row(
               children: [
                 Expanded(child: Text('这个人', style: theme.textTheme.titleMedium)),
@@ -210,7 +210,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
           Expanded(child: _chatList(theme)),
           const Divider(height: 1),
           Padding(
-            padding: const EdgeInsets.fromLTRB(AiSpace.s2, 10, AiSpace.s2, AiSpace.s1),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.s1),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -231,7 +231,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AiSpace.half),
                 _paneSegment(),
               ],
             ),
@@ -274,7 +274,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
       // 抽屉只有 75% 宽，三段文字 + 图标很容易溢出，压紧内边距并让字号跟着缩。
       style: SegmentedButton.styleFrom(
         visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1, vertical: 2),
         textStyle: Theme.of(context).textTheme.labelSmall,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
@@ -293,7 +293,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, 4),
+          padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.half),
           child: Row(
             children: [
               Expanded(
@@ -368,7 +368,7 @@ class _PersonDrawerState extends State<PersonDrawer> {
       selectedColor: scheme.onPrimaryContainer,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AiRadius.button)),
       visualDensity: VisualDensity.compact,
-      contentPadding: const EdgeInsets.only(left: AiSpace.s2, right: 4),
+      contentPadding: const EdgeInsets.only(left: AiSpace.s2, right: AiSpace.half),
       title: Text(
         title.isEmpty ? '未命名' : title,
         maxLines: 1,

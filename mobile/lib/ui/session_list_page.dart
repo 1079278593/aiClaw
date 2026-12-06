@@ -121,7 +121,7 @@ class _SessionListPageState extends State<SessionListPage> {
             tooltip: '新建会话',
             icon: const Icon(Icons.add_comment_outlined),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AiSpace.half),
         ],
       ),
       body: RefreshIndicator(

@@ -429,7 +429,7 @@ class TranscribeFailure extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.error_outline, size: 14, color: scheme.error),
-            const SizedBox(width: 4),
+            const SizedBox(width: AiSpace.half),
             Flexible(
               child: Text(
                 message,
@@ -446,7 +446,7 @@ class TranscribeFailure extends StatelessWidget {
                 TextButton(
                   onPressed: onRetry,
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
                     minimumSize: const Size(0, 32),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
@@ -456,7 +456,7 @@ class TranscribeFailure extends StatelessWidget {
                 TextButton(
                   onPressed: onDiscard,
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
                     minimumSize: const Size(0, 32),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: tokens.muted,

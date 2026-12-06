@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../src/app_controller.dart';
+import 'ai_theme.dart';
 import '../src/app_update.dart';
 
 class UpdateTile extends StatefulWidget {
@@ -97,15 +98,15 @@ class _UpdateTileState extends State<UpdateTile> {
             children: [
               Text(subtitleParts.join(' · '), style: Theme.of(context).textTheme.bodySmall),
               if (info.changelog != null && info.changelog!.trim().isNotEmpty) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AiSpace.snug),
                 Text(info.changelog!.trim()),
               ],
               if (info.updatedAt != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AiSpace.snug),
                 Text('发布于 ${info.updatedAt!.replaceAll('T', ' ').split('.').first}',
                     style: Theme.of(context).textTheme.bodySmall),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: AiSpace.snug),
               // 说清楚装的是什么、会覆盖谁、不留文件。
               // Adhoc 覆盖安装是原地替换，用户需要知道这一点。
               Text(

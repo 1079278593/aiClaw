@@ -473,7 +473,7 @@ class _ImageCropPageState extends State<ImageCropPage> {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s2, AiSpace.snug),
               child: Row(
                 children: [
                   Expanded(

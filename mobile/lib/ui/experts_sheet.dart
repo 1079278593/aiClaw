@@ -153,7 +153,7 @@ class _ExpertsSheetState extends State<_ExpertsSheet> {
               '领域',
               style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: AiSpace.half),
             Text(
               '勾上之后这一轮带上该领域的规则和目录，正文仍由 AI 按需打开。最多 2 个。',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -169,7 +169,7 @@ class _ExpertsSheetState extends State<_ExpertsSheet> {
               )
             else if (_available.isEmpty)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
+                padding: const EdgeInsets.symmetric(vertical: AiSpace.s2),
                 child: Text('还没有领域。在下面输入名称新建一个，或直接在 knowledge_base 下建子目录并写上 rules.md。',
                     style: theme.textTheme.bodySmall),
               )
@@ -185,7 +185,7 @@ class _ExpertsSheetState extends State<_ExpertsSheet> {
                   title: Text(id),
                 );
               }),
-            const SizedBox(height: 8),
+            const SizedBox(height: AiSpace.s1),
             Row(
               children: [
                 Expanded(
@@ -196,7 +196,7 @@ class _ExpertsSheetState extends State<_ExpertsSheet> {
                     onSubmitted: (_) => _busy ? null : _create(),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AiSpace.s1),
                 FilledButton(
                   onPressed: _busy ? null : _create,
                   child: const Text('新建'),
@@ -204,7 +204,7 @@ class _ExpertsSheetState extends State<_ExpertsSheet> {
               ],
             ),
             if (_error != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AiSpace.s1),
               Text(
                 _error!,
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),

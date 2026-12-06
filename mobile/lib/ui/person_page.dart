@@ -1531,7 +1531,7 @@ class _PersonPageState extends State<PersonPage>
     return AppBar(
       toolbarHeight: 48,
       title: GestureDetector(onTap: _rename, child: Text(_name)),
-      actions: [_paneButton(), const SizedBox(width: 4)],
+      actions: [_paneButton(), const SizedBox(width: AiSpace.half)],
     );
   }
 
@@ -1553,7 +1553,7 @@ class _PersonPageState extends State<PersonPage>
       title: Row(
         children: [
           _backWithName(),
-          const SizedBox(width: 8),
+          const SizedBox(width: AiSpace.s1),
           Expanded(
             child: Text(
               _chatTitle,
@@ -1565,7 +1565,7 @@ class _PersonPageState extends State<PersonPage>
           ),
         ],
       ),
-      actions: [_paneButton(withLabel: false), const SizedBox(width: 4)],
+      actions: [_paneButton(withLabel: false), const SizedBox(width: AiSpace.half)],
     );
   }
 
@@ -1574,12 +1574,12 @@ class _PersonPageState extends State<PersonPage>
     return InkWell(
       onTap: _closePerson,
       child: Padding(
-        padding: const EdgeInsets.only(left: 4, right: 8),
+        padding: const EdgeInsets.only(left: AiSpace.half, right: AiSpace.s1),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.arrow_back, size: 20),
-            const SizedBox(width: 4),
+            const SizedBox(width: AiSpace.half),
             // 名字太长时截断，但给一个下限：只留「…」看不出是谁。
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 96),
@@ -1745,7 +1745,7 @@ class _PersonPageState extends State<PersonPage>
               children: [
                 for (final pane in panes)
                   Padding(
-                    padding: const EdgeInsets.only(right: 4),
+                    padding: const EdgeInsets.only(right: AiSpace.half),
                     child: _paneChip(pane),
                   ),
               ],
@@ -1765,7 +1765,7 @@ class _PersonPageState extends State<PersonPage>
       PersonPane.consult => 'consult',
     };
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: AiSpace.half, vertical: AiSpace.half),
       child: ChoiceChip(
         avatar: Icon(personPaneIcon(key), size: 18),
         label: Text(personPaneLabel(key)),
@@ -1848,8 +1848,8 @@ class _PersonPageState extends State<PersonPage>
               _publish();
             },
             child: Container(
-              margin: const EdgeInsets.symmetric(vertical: 4, horizontal: AiSpace.s2),
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              margin: const EdgeInsets.symmetric(vertical: AiSpace.half, horizontal: AiSpace.s2),
+              padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.s1, AiSpace.snug, AiSpace.s1),
               constraints: const BoxConstraints(maxWidth: 420),
               decoration: BoxDecoration(
                 color: mine
@@ -2025,7 +2025,7 @@ class _PersonPageState extends State<PersonPage>
             // 放输入框里会和用户自己要打的字抢位置，放上方会把整行推上去。
             if (_transcribing)
               const Padding(
-                padding: EdgeInsets.only(top: 4, left: 4),
+                padding: EdgeInsets.only(top: AiSpace.half, left: AiSpace.half),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: TranscribingPlaceholder(),
@@ -2033,7 +2033,7 @@ class _PersonPageState extends State<PersonPage>
               )
             else if (_transcribeError != null)
               Padding(
-                padding: const EdgeInsets.only(top: 4, left: 4),
+                padding: const EdgeInsets.only(top: AiSpace.half, left: AiSpace.half),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: TranscribeFailure(
@@ -2109,7 +2109,7 @@ class _PersonPageState extends State<PersonPage>
         if (_canOrganize)
           Container(
             margin: const EdgeInsets.only(bottom: AiSpace.s2),
-            padding: const EdgeInsets.fromLTRB(AiSpace.s2, 10, AiSpace.s1, 10),
+            padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s1, AiSpace.s1, AiSpace.s1),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(AiRadius.card),
@@ -2117,7 +2117,7 @@ class _PersonPageState extends State<PersonPage>
             child: Row(
               children: [
                 Icon(Icons.auto_awesome_outlined, size: 20, color: scheme.onSurfaceVariant),
-                const SizedBox(width: 12),
+                const SizedBox(width: AiSpace.snug),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2139,7 +2139,7 @@ class _PersonPageState extends State<PersonPage>
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AiSpace.s1),
                 FilledButton.tonal(
                   onPressed: () {
                     _setPane(PersonPane.consult);
@@ -2186,7 +2186,7 @@ class _PersonPageState extends State<PersonPage>
                 for (final paragraph in _digestParagraphs)
                   Container(
                     margin: const EdgeInsets.only(bottom: AiCardRow.gap),
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                    padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.s1, AiSpace.snug, AiSpace.s1),
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(AiRadius.card),
@@ -2354,7 +2354,7 @@ class _PersonPageState extends State<PersonPage>
   ButtonStyle get _profileActionStyle => TextButton.styleFrom(
         visualDensity: VisualDensity.compact,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
         minimumSize: Size.zero,
       );
 

@@ -717,7 +717,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
           actions: [
             if (_statusText.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.only(right: AiSpace.half),
                 child: Center(
                   // 保存状态是「事实」，不该用和正文同级的灰。用最浅一档
                   // 小字，失败时才升级成错误色（见 _statusColor）。
@@ -752,7 +752,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
             : _error != null
                 ? AiErrorState(message: _error!, onRetry: _load)
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(AiSpace.s2 + 4, AiSpace.s1, AiSpace.s2 + 4, AiSpace.s4),
+                    padding: const EdgeInsets.fromLTRB(AiSpace.s2 + AiSpace.half, AiSpace.s1, AiSpace.s2 + AiSpace.half, AiSpace.s4),
                     children: [
                       TextField(
                         controller: _title,
@@ -766,7 +766,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
                       // 录完才识别，所以这里显示的是「正在识别」而不是实时草稿。
                       if (_transcribing)
                         const Padding(
-                          padding: EdgeInsets.only(top: 8),
+                          padding: EdgeInsets.only(top: AiSpace.s1),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: TranscribingPlaceholder(label: '正在识别这段录音'),
@@ -821,7 +821,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.symmetric(vertical: AiSpace.s1),
-        padding: const EdgeInsets.fromLTRB(12, 10, 6, AiSpace.s1),
+        padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.s1, AiSpace.s1, AiSpace.s1),
         decoration: BoxDecoration(
           // 音频块是「附件」，用真正的卡片色，不要自己判断明暗主题后写死
           // 黑白两种底色——那在切主题时必然会有一方错。
@@ -921,13 +921,13 @@ class _ReflectionPageState extends State<ReflectionPage> {
     final bytes = _imageBytes[item.src];
     if (mediaPath.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
         child: Text(item.alt.isEmpty ? '图片' : item.alt),
       );
     }
     if (bytes == null) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
         child: SizedBox(
           height: 120,
           child: Center(
@@ -946,7 +946,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
     final targetWidth =
         (MediaQuery.sizeOf(context).width * dpr).round().clamp(320, 2048);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: AiSpace.s1),
       child: GestureDetector(
         onLongPress: () => unawaited(_showImageMenu(item)),
         child: ClipRRect(
@@ -1212,7 +1212,7 @@ class _ReflectionPageState extends State<ReflectionPage> {
               '系统 Speech 无法对已存录音自动重转。可手改草稿，或再录一条。云端精转见后续。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AiSpace.snug),
             TextField(
               controller: controller,
               maxLines: 4,
