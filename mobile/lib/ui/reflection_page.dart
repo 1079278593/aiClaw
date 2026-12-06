@@ -722,21 +722,87 @@ class _ReflectionPageState extends State<ReflectionPage> {
     return AiTokens.of(context).muted;
   }
 
+  /// 边缘侧滑是否放行。
+  ///
+  /// 不能直接写 `canPop: false`：Flutter 的 `CupertinoRouteTransitionMixin`
+  /// 把 `popGestureEnabled` 与 `canPop` 绑在一起，`canPop` 为假时**整个手势都
+  /// 不识别**——表现为「这一页没有侧滑返回」，而不是「滑了会被拦下」。
+  /// 于是它成了几种页面里唯一不能侧滑的那一个，看起来像被刻意区别对待。
+  ///
+  /// 也不能写成 `!_dirty`：这个页面每敲一个字就 `_dirty = true`，而「正在
+  /// 编辑」恰好是最常见的状态。那样写等于「只要在打字就还是滑不动」。
+  ///
+  /// 唯一要拦住的是**正在录音**：录音必须走到 [_stopRecord] 才会停并上传，
+  /// 手势放行会让这半段声音直接没了。除此之外一律放行，和别的页面一致。
+  bool get _canPopSwipe => !_recording;
+
+  /// 收尾并离开：停录音、落盘、失败时再问一句。只在不放行手势的那种情形
+  /// （正在录音）才会走到这里。
+  Future<void> _leave(Object? result) async {
+    if (_recording) await _stopRecord();
+    final ok = await _flush();
+    if (!mounted) return;
+    final leave = ok ? true : await _confirmLeave();
+    if (!mounted || !leave) return;
+    Navigator.of(context).pop(result);
+  }
+
+  /// 手势/返回键已经把这页 pop 掉了：再补一次落盘。
+  ///
+  /// 这一条是放开侧滑的代价，必须补上。手势是系统直接完成的 pop，不会等
+  /// [_leave]；而 [_autosaveDelay] 有 1 秒，用户敲完立刻滑走的话，最后那点
+  /// 输入还在 debounce 里，随 `dispose` 一起被丢掉。
+  ///
+  /// 不能复用 [_save]：它开头就 `if (!mounted) return false`，还要靠
+  /// `setState` 更新状态栏——页面都不在了，这些都没意义。这里只把当前文本
+  /// 发出去，成败都不再打扰用户（想看到「失败」的，是留在本页的情形）。
+  Future<void> _saveOnDetach() async {
+    if (!_dirty) return;
+    _debounce?.cancel();
+    _syncBodyFromPieceControllers();
+    final body = _body.text;
+    final rawTitle = _title.text.trim();
+    final title = rawTitle.isNotEmpty
+        ? rawTitle
+        : (body.trim().isNotEmpty ? '未命名心得' : '');
+    if (title.isEmpty && body.trim().isEmpty) return;
+    final creating = _path.isEmpty;
+    try {
+      await widget.controller.api.sendJson(
+        creating ? 'POST' : 'PUT',
+        apiUri(
+          widget.controller.baseUrl,
+          creating ? '/api/reflections' : '/api/reflections/content',
+        ),
+        token: widget.controller.token,
+        body: {
+          if (!creating) 'path': _path,
+          'title': title,
+          'body': body,
+          if (creating) 'folder': widget.folder.isEmpty ? 'inbox' : widget.folder,
+        },
+      );
+      _dirty = false;
+    } on ApiException {
+      // 页面已经走了，没有地方能报错。下一次进来仍能看到文件里的旧内容。
+    }
+  }
+
+  void _onPopInvoked(bool didPop, Object? result) {
+    if (didPop) {
+      unawaited(_saveOnDetach());
+      return;
+    }
+    unawaited(_leave(result));
+  }
+
   @override
   Widget build(BuildContext context) {
     final titleStyle = Theme.of(context).textTheme.headlineSmall;
     final bodyStyle = Theme.of(context).textTheme.bodyMedium;
     return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        if (_recording) await _stopRecord();
-        final ok = await _flush();
-        if (!mounted) return;
-        final leave = ok ? true : await _confirmLeave();
-        if (!mounted || !leave) return;
-        Navigator.of(this.context).pop(result);
-      },
+      canPop: _canPopSwipe,
+      onPopInvokedWithResult: _onPopInvoked,
       child: Scaffold(
         appBar: AppBar(
           toolbarHeight: 48,

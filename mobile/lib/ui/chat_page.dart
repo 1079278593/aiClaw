@@ -1624,7 +1624,7 @@ class _MentionChoiceBar extends StatelessWidget {
   }
 }
 
-class _MessageTile extends StatelessWidget {
+class _MessageTile extends StatefulWidget {
   const _MessageTile({
     required this.controller,
     required this.message,
@@ -1641,13 +1641,74 @@ class _MessageTile extends StatelessWidget {
   /// 屏幕上就是「我发完话，然后什么都没有」——那几秒里看不出在生成。
   final bool waiting;
 
+  /// 「正在生成」至少显示这么久。
+  ///
+  /// 不加这个值时，占位只在「气泡一个字都没有」的那一小段存在：模型第一个
+  /// token 常常只要一两百毫秒就到了，于是它闪一下就没了，看起来像界面抖了一下，
+  /// 而不是「它在思考」。给一个下限之后，占位稳定出现一小会儿，再把已经收到的
+  /// 内容一次性铺开——这也更接近人对「想完再写」的预期。
+  ///
+  /// 取 600ms：比一帧到一眨眼（约 100ms）长得多，能看清；又不至于让秒回的回答
+  /// 显得卡顿（design/04 动效那一节的上限是 250ms，那是过渡时长，不是占位时长）。
+  static const placeholderMinHold = Duration(milliseconds: 600);
+
+  @override
+  State<_MessageTile> createState() => _MessageTileState();
+}
+
+class _MessageTileState extends State<_MessageTile> {
+  /// 下限是否还没过。用 Timer 的回调翻这个布尔值，而不是比较 `DateTime.now()`：
+  /// widget 测试跑在假时钟上，`pump` 推的是假时间，而 `DateTime.now()` 走真时间，
+  /// 用时间差判断在测试里永远停在「未满」，实际表现和断言就会对不上。
+  var _holding = false;
+  Timer? _holdTimer;
+
+  /// 占位是否应该盖住正文。
+  ///
+  /// 两个来源：真的还在等（`widget.waiting`），或者已经等到内容但下限还没过。
+  /// 后者是关键——它要**压住已经到达的内容**，否则正文一出现就把占位挤掉，
+  /// 下限等于没设。
+  bool get _holdingPlaceholder => widget.waiting || _holding;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.waiting) _startHold();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MessageTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 新一轮开始（false → true）才重新计时；一直是 true 时不重置，
+    // 否则每个 chunk 都会把下限往后推，占位永远等不到头。
+    if (widget.waiting && !oldWidget.waiting) _startHold();
+  }
+
+  void _startHold() {
+    _holding = true;
+    _holdTimer?.cancel();
+    // 期满要重绘一次，否则「压住内容」的状态只能等下一个 chunk 才解开。
+    _holdTimer = Timer(_MessageTile.placeholderMinHold, () {
+      if (mounted) setState(() => _holding = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _holdTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final mine = message.role == 'user';
-    final showProcess = controller.showProcess;
+    final mine = widget.message.role == 'user';
+    final showProcess = widget.controller.showProcess;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final muted = AiTokens.of(context).muted;
+    // 占位期间一律按「还没有内容」处理：正文、推理、工具都先不画。
+    final message = widget.message;
+    final waiting = _holdingPlaceholder || widget.waiting;
 
     // 没有任何可见内容的气泡不要画。
     //
@@ -1656,8 +1717,9 @@ class _MessageTile extends StatelessWidget {
     // `12px` 内边距的空容器，屏幕上就是一串 26×30 的空小方块——看起来像四个
     // 「对话泡泡」图标，其实是被撑出来的空壳。没有内容就整条不画，
     // 列表间距由外层 `separatorBuilder` 之外的气泡 `margin` 承担也没关系。
-    final hasReasoning = showProcess && message.reasoning.isNotEmpty;
-    final hasTools = showProcess && message.tools.isNotEmpty;
+    // 占位还在压着时，内容一律当作「还没有」，等下限期满再一次性铺开。
+    final hasReasoning = !waiting && showProcess && message.reasoning.isNotEmpty;
+    final hasTools = !waiting && showProcess && message.tools.isNotEmpty;
     // 语音占位气泡正文是空的（还在识别），不能因为「没内容」被丢掉；
     // 正在等第一段内容的助手气泡同理——它就是「正在生成」的唯一落点。
     if (message.text.isEmpty &&
@@ -1675,14 +1737,14 @@ class _MessageTile extends StatelessWidget {
     final actions = <Widget>[];
     if (!mine) {
       for (final ref in proposalsInMessage(message)) {
-        actions.add(PendingApplyButton(controller: controller, ref: ref));
+        actions.add(PendingApplyButton(controller: widget.controller, ref: ref));
       }
     }
     return AiChatCell.frame(
       context: context,
       mine: mine,
       onLongPress: mine && !message.id.startsWith('local-') && message.id.isNotEmpty
-          ? onRestart
+          ? widget.onRestart
           : null,
       trailing: actions.isEmpty
           ? null
@@ -1694,7 +1756,7 @@ class _MessageTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showProcess && message.reasoning.isNotEmpty) ...[
+          if (showProcess && hasReasoning) ...[
             _ProcessLabel('推理'),
             const SizedBox(height: 2),
             Text(
@@ -1706,7 +1768,7 @@ class _MessageTile extends StatelessWidget {
             ),
             const SizedBox(height: AiSpace.s1),
           ],
-          if (showProcess)
+          if (showProcess && hasTools)
             for (final tool in message.tools) ...[
               _ProcessLabel(tool.name),
               const SizedBox(height: 2),
@@ -1730,7 +1792,7 @@ class _MessageTile extends StatelessWidget {
               const SizedBox(height: AiSpace.s1),
             ],
           for (final image in message.images)
-            _ChatImage(controller: controller, image: image),
+            _ChatImage(controller: widget.controller, image: image),
           if (message.transcribing)
             const TranscribingPlaceholder()
           else if (message.transcribeError != null)
@@ -1738,16 +1800,17 @@ class _MessageTile extends StatelessWidget {
               message: message.transcribeError!,
               onRetry: message.transcribeClipId == null
                   ? null
-                  : () => controller.retryVoiceMessage(
-                      sessionId: controller.machine.currentSessionId ?? '',
+                  : () => widget.controller.retryVoiceMessage(
+                      sessionId: widget.controller.machine.currentSessionId ?? '',
                       message: message,
                     ),
-              onDiscard: () => controller.discardVoiceMessage(
-                sessionId: controller.machine.currentSessionId ?? '',
+              onDiscard: () => widget.controller.discardVoiceMessage(
+                sessionId: widget.controller.machine.currentSessionId ?? '',
                 message: message,
               ),
             )
-          else if (message.text.isNotEmpty)
+          // 占位还在压着时，正文先不画：等下限到了再一次性铺开。
+          else if (!waiting && message.text.isNotEmpty)
             mine
                 ? Text(
                     message.text,

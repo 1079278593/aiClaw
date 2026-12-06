@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'chat_models.dart';
 
 /// 多会话运行时。行为以 mobile/docs/session_runtime.md 为准。
@@ -363,6 +365,13 @@ class SessionMachine {
   }
 
   void _emit() => onChanged?.call();
+
+  /// 只给测试用：手工触发一次通知。
+  ///
+  /// 生产路径上每条事件都会走到 [_emit]；测试里想模拟「正文刚进来」却不想
+  /// 造一路假的事件流，有这个就不必为了断言去伪造 `runId` / `sequence`。
+  @visibleForTesting
+  void notifyForTest() => _emit();
 }
 
 class SessionRuntime {
