@@ -132,10 +132,23 @@ void main() {
     await _pump(tester, AccountSettingsPage(controller: _controller()));
     expect(tester.takeException(), isNull);
     // 三处分组标题都要用 titleSmall，而不是和说明文字同级的正文。
+    //
+    // 列表很长（320 宽下装不下），靠后的分组必须先滚进视野才能找到；
+    // 用 `scrollUntilVisible` 而不是 `ensureVisible`，因为后者要求已经在树上。
     for (final title in const ['模型密钥', 'Trilium', '网页搜索']) {
+      await tester.scrollUntilVisible(
+        find.text(title),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
       final finder = find.text(title);
       expect(finder, findsOneWidget, reason: '缺少分组「$title」');
     }
+    await tester.scrollUntilVisible(
+      find.text('模型密钥'),
+      -120,
+      scrollable: find.byType(Scrollable).first,
+    );
     final heading = tester.widget<Text>(find.text('模型密钥'));
     expect(heading.style?.fontWeight, FontWeight.w600);
   });

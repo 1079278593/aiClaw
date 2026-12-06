@@ -66,6 +66,39 @@ while (toolCallCount < maxToolCalls) {
 
 `maxToolCalls` 配置项：schema 默认 **10**（`config/schema.ts`），模板 `templates/config.json` 也已改为 **10**。现网租户的 `config.json` 需单独确认（数据目录在 NAS）。
 
+### 这个上限是谁定的
+
+**不是模型服务商的限制，是本应用自己加的一道闸。** Chat Completions 风格的模型本身不限制你调多少轮工具，但 ReAct 循环没有上限时，模型偶尔会反复读同一个文件停不下来，一次对话就能把额度烧光。所以循环必须有 `while (toolCallCount < maxToolCalls)`。
+
+因为它是一个**用户可感知的成本参数**，现在有三处能看到 / 改到：
+
+| 位置 | 作用 |
+| --- | --- |
+| `GET/PUT /api/settings/account` 的 `maxToolCalls` | App「服务与模型」页有输入框，带一句为什么要有这个限制的说明 |
+| `config.json` 的 `maxToolCalls` | 直接改文件也行，范围 1–200 |
+| App 设置页 | 与 `defaultProvider` / `defaultModel` 在同一屏 |
+
+### 打满上限时会发生什么
+
+三个必须成立的行为，缺一个用户就会觉得「模型卡住了」：
+
+1. **保留这一轮已经说出来的内容。** 之前 `maxToolCallsReached` 分支写死 `finalText: null`，于是模型跑了 30 轮、每轮都说了「我先看原文」这类话，最后全被丢掉，界面上只剩一句「已达到最大工具调用次数」。现在两条循环都会把最后一轮的正文留下来。
+2. **补齐被截断的 `tool_calls`。** `calls = finish.tool_calls.slice(0, remaining)` 会丢掉超出的调用，但 assistant 消息里带着完整的 `tool_calls`。不补 `tool` 结果，落盘的 jsonl 就是坏历史 —— 下一次请求会被服务商 4xx，这个会话**再也发不出去**（见下节）。
+3. **说明还能继续。** 提示语是「这一轮工具调用次数已达上限，先停在这里。接着发消息可以继续。」而不是只报一个数字：用户会以为会话废了。
+
+### 坏历史：会话「过一会儿又能用了」
+
+`assistant.tool_calls` 没有配对 `tool` 结果时，请求会被服务商拒绝。历史里一旦混进这种结构，表现非常误导：
+
+- 这个会话一直失败，重试也没用（重试还是同一份坏历史）；
+- 换个服务商就好了（有的服务商报错更严格，有的直接忽略）；
+- 过一会儿再试又「好像能用了」（其实只是那一条已经不在上下文窗口里）。
+
+所以补齐要做在**两边**：
+
+- 写路径：`chat/index.ts` 的 `fixUnmatchedToolCalls`，在**每条落盘路径**上调用（正常结束、取消、权限被拒、打满上限）；
+- 读路径：`session/index.ts` 的 `repairToolCallPairing`，`loadSession` 时给旧数据补占位结果，用户不必删会话。只读侧修补，不回写文件。
+
 ---
 
 ## 2. 循环跑在哪一侧

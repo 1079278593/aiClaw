@@ -84,8 +84,8 @@ void main() {
     // 进来是未填写。
     expect(find.text('Command Code（未填写）'), findsOneWidget);
 
-    // 填 key 并保存。
-    final field = find.byType(TextField).first;
+    // 填 key 并保存。用标签定位，因为页面上现在有多个 TextField。
+    final field = find.widgetWithText(TextField, 'Command Code（未填写）');
     await tester.enterText(field, 'sk-test-key');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
@@ -97,8 +97,12 @@ void main() {
     expect(find.text('Command Code（已填写）'), findsOneWidget,
         reason: '保存后要立刻反映服务端状态，不能等重新进页面');
     expect(find.text('Command Code（未填写）'), findsNothing);
-    // 明文密钥不能留在输入框里。
-    expect(tester.widget<TextField>(field).controller?.text ?? '', isEmpty);
+    // 清空后这个密钥框的文字又变回「未填写」，所以要用结构定位而不是文字。
+    // 页面上第一个密码框就是 Command Code（模型密钥按 provider 顺序排）。
+    final secretField = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.obscureText == true,
+    ).first;
+    expect(tester.widget<TextField>(secretField).controller?.text ?? '', isEmpty);
     expect(tester.takeException(), isNull);
   });
 
@@ -106,7 +110,7 @@ void main() {
     final api = _Api();
     await _pump(tester, _controller(api));
 
-    await tester.enterText(find.byType(TextField).first, 'sk-test-key');
+    await tester.enterText(find.widgetWithText(TextField, 'Command Code（未填写）'), 'sk-test-key');
     await tester.pump();
     expect(find.text('有未保存的改动'), findsOneWidget);
 

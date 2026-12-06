@@ -1497,12 +1497,40 @@ class _PersonPageState extends State<PersonPage>
         _chatId = _chats.first.id;
       }
     });
-    // 切到对话页不自动建会话：没有对话时显示空态和「新建对话」，
-    // 新建这件事只发生在滑出的列表或那个空态按钮上。
-    if (pane == PersonPane.consult && _chatId != null) {
-      widget.controller.adoptPersonSession(_chatId!);
+    if (pane == PersonPane.consult) {
+      if (_chatId != null) {
+        widget.controller.adoptPersonSession(_chatId!);
+      } else {
+        // 进来就建一条，不等用户再点一次「新建对话」。
+        //
+        // 这个人还没有对话时，以前这里只显示空态；用户滑进对话页想直接说点什么，
+        // 必须先按一下按钮。而这个会话本来就是要为他建的，懒在这一步没有意义。
+        _ensureChat();
+      }
     }
     _publish();
+  }
+
+  /// 确保这个人物有一条对话；没有就建一条并选中。
+  ///
+  /// 不会重复建：`_chatId` 已经有值、或者 `_chats` 里已有条目时直接复用。
+  Future<void> _ensureChat() async {
+    if (_chatId != null || _creatingChat) return;
+    _creatingChat = true;
+    try {
+      final created = await widget.controller.createPersonSession(widget.personId);
+      if (!mounted || created.id.isEmpty) return;
+      setState(() {
+        _chats = [created, ..._chats.where((session) => session.id != created.id)];
+        _chatId = created.id;
+      });
+      widget.controller.adoptPersonSession(created.id);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    } finally {
+      _creatingChat = false;
+    }
   }
 
   /// 侧滑循环里的四格，顺序就是「翻过去」的顺序：
@@ -1518,8 +1546,7 @@ class _PersonPageState extends State<PersonPage>
     PersonPane.raw,
   ];
 
-  /// 拖动中的横向位移（逻辑像素）。它直接决定整条轨道挪多少。
-  ///
+  /// 拖动中的横向位移（逻辑像素）。它直接决定整条轨道挪多少。  ///
   /// 这个值可以是负数（往左拖，去看右边那一屏），也可以超过一屏宽
   /// （一次拖过一屏半），吸附时会归到最近的整屏。
   var _swipeDx = 0.0;
@@ -1529,6 +1556,9 @@ class _PersonPageState extends State<PersonPage>
   /// 手指按下到收尾动画结束都用轨道（三屏一起画）；一旦回位静止，就切回
   /// 只画当前页。静止时也挂三屏会让相邻页的列表白白重建。
   var _railArmed = false;
+
+  /// 正在建人物对话。防止连点或快速反复侧滑建出多条空会话。
+  var _creatingChat = false;
 
   /// 松手后的收尾动画。只有一段：从当前位移滑到最近的整屏。
   late final AnimationController _swipeSettle;
@@ -3026,7 +3056,13 @@ class _PersonPageState extends State<PersonPage>
   }
 
   Widget _consultPane() {
-    final sessionId = _chatId ?? widget.controller.machine.currentSessionId;
+    // 只认这个人物自己的会话。
+    //
+    // 这里原来写的是 `_chatId ?? machine.currentSessionId`——最后那个兜底是 bug：
+    // 人物还没有任何对话时，它会拿「聊天」页当前那条会话顶上，于是从这个人的
+    // 页面发出去的消息写进了别人的会话里。用户看到的正是「没建对话时变成聊天页
+    // 的一个 session」。人物的对话必须属于这个人，没有就显示空态、按需新建。
+    final sessionId = _chatId;
     if (sessionId == null) {
       final theme = Theme.of(context);
       final scheme = theme.colorScheme;

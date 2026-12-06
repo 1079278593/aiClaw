@@ -242,7 +242,72 @@ describe("reasoning refactor", () => {
     });
 
     const result = await chat(session.id, "查天气", { ...mockConfig, maxToolCalls: 1 });
-    expect(result.assistantMessage.content).toBe("（已达到最大工具调用次数）");
+    // 打满上限时的话术要告诉用户「还能继续」，而不是只报一个数字。
+    expect(result.assistantMessage.content).toContain("已达上限");
+    expect(result.assistantMessage.content).toContain("继续");
     expect(completeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("打满上限时保留这一轮已经说出来的内容", async () => {
+    const session = await createSession("Test", testDir);
+    registerTool({
+      name: "get_weather",
+      description: "Get weather",
+      inputSchema: { type: "object", properties: {} },
+      async execute() {
+        return { content: "晴天" };
+      },
+    });
+    // 模型这一轮既说了话，又要求调工具：话说了一半就被上限截停。
+    completeMock.mockResolvedValueOnce({
+      content: "我查到了，接下来看看温度……",
+      finish_reason: "tool_calls",
+      tool_calls: [{
+        id: "tool-1",
+        type: "function",
+        function: { name: "get_weather", arguments: "{}" },
+      }],
+      usage: undefined,
+    });
+
+    const result = await chat(session.id, "查天气", { ...mockConfig, maxToolCalls: 1 });
+    // 关键：不能只剩一句「已达上限」，把已经读到的内容丢掉。
+    expect(result.assistantMessage.content).toContain("我查到了");
+  });
+
+  it("被上限截断的 tool_calls 在落盘前会补齐结果，历史不会坏掉", async () => {
+    const session = await createSession("Test", testDir);
+    registerTool({
+      name: "get_weather",
+      description: "Get weather",
+      inputSchema: { type: "object", properties: {} },
+      async execute() {
+        return { content: "晴天" };
+      },
+    });
+    // 一次要求两个工具，但上限只剩一个：第二个会被 slice 截掉。
+    completeMock.mockResolvedValueOnce({
+      content: null,
+      finish_reason: "tool_calls",
+      tool_calls: [
+        { id: "tool-1", type: "function", function: { name: "get_weather", arguments: "{}" } },
+        { id: "tool-2", type: "function", function: { name: "get_weather", arguments: "{}" } },
+      ],
+      usage: undefined,
+    });
+
+    await chat(session.id, "查天气", { ...mockConfig, maxToolCalls: 1 });
+    const loaded = await loadSession(session.id);
+    // 每个 assistant.tool_calls 里的 id 都必须有对应的 tool 结果，
+    // 否则下一次请求会被服务商直接拒绝，整个会话就「再也发不出去」。
+    const callIds = loaded.messages
+      .filter((m) => m.role === "assistant" && m.tool_calls?.length)
+      .flatMap((m) => m.tool_calls!.map((tc) => tc.id));
+    const resultIds = loaded.messages
+      .filter((m) => m.role === "tool" && m.tool_call_id)
+      .map((m) => m.tool_call_id!);
+    for (const id of callIds) {
+      expect(resultIds).toContain(id);
+    }
   });
 });

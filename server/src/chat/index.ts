@@ -544,30 +544,65 @@ interface AgenticLoopResult {
 
 function resolveFinalAssistantContent(finalText: string | null, maxToolCallsReached: boolean): string {
   if (finalText?.trim()) return finalText;
-  return maxToolCallsReached ? "（已达到最大工具调用次数）" : "（模型未返回可见文本）";
+  return maxToolCallsReached
+    // 说清「还能继续」，而不是只报一个上限数字：用户看到「已达到最大工具调用次数」
+    // 会以为这个会话废了，其实直接再发一句就能接着跑。
+    ? "（这一轮工具调用次数已达上限，先停在这里。接着发消息可以继续。）"
+    : "（模型未返回可见文本）";
 }
 
-/** Ensure every assistant(tool_calls) in extraMessages has matching tool results.
- *  If cancelled mid-round, the last assistant may have tool_calls without results. */
+/** Ensure every assistant(tool_calls) in `msgs` has a matching tool result after it.
+ *
+ *  这**不是**只给「中途取消」擦屁股的补丁：任何一条落盘的
+ *  `assistant.tool_calls` 如果没有紧跟着对应的 `tool` 结果，这条历史就是坏的。
+ *  下一次请求发给服务商时会直接 4xx（DeepSeek / Command Code 都会，只是有的
+ *  报错文案看不懂），表现成「这个会话过一会儿又能用了 / 换个服务商就好了」——
+ *  其实是那一轮的历史结构坏了，重试没有意义。
+ *
+ *  触发这条路径的三种情况：
+ *  1. 用户点取消，最后一轮工具还没跑完；
+ *  2. 打满 `maxToolCalls`：`calls` 被 `slice(0, remaining)` 截断，assistant 消息
+ *     里却留着被截掉的那些 `tool_calls`；
+ *  3. 权限被拒。
+ *
+ *  所以它在**每条落盘路径**上都要调用，而不是只在 cancelled 分支里。
+ */
 function fixUnmatchedToolCalls(msgs: Message[]): void {
-  const last = msgs[msgs.length - 1];
-  if (!last || last.role !== "assistant" || !last.tool_calls?.length) return;
+  // 从后往前收集已配对的 tool_call_id，再逐条补。只看「最后一条」是不够的：
+  // 一轮里可能既有多余的 tool_calls，又有前面几轮的。
   const matchedIds = new Set<string>();
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const msg = msgs[i];
+  for (const msg of msgs) {
     if (msg.role === "tool" && msg.tool_call_id) matchedIds.add(msg.tool_call_id);
-    if (msg === last) break;
   }
-  for (const tc of last.tool_calls) {
-    if (!matchedIds.has(tc.id)) {
-      msgs.push({
+  // 需要新增的结果按原顺序插到对应 assistant 消息之后：
+  // 协议要求 tool 结果紧跟在提出它的 assistant 后面。
+  const patches: Array<{ after: Message; results: Message[] }> = [];
+  for (const msg of msgs) {
+    if (msg.role !== "assistant" || !msg.tool_calls?.length) continue;
+    const missing = msg.tool_calls.filter((tc) => !matchedIds.has(tc.id));
+    if (missing.length === 0) continue;
+    patches.push({
+      after: msg,
+      results: missing.map((tc) => ({
         id: generateId(),
-        role: "tool",
-        content: "已取消",
+        role: "tool" as const,
+        // 说清为什么没有内容，而不是留一句「已取消」——后者会让人以为
+        // 是自己点了取消，其实可能只是打满了上限。
+        content: "工具未执行（本轮已达上限或被中断）",
         timestamp: new Date().toISOString(),
         tool_call_id: tc.id,
-      });
-    }
+      })),
+    });
+  }
+  // 原地插入，避免打乱其它消息的顺序。
+  for (const patch of patches) {
+    const index = msgs.indexOf(patch.after);
+    if (index < 0) continue;
+    // 插在这一组已有 tool 结果的末尾：协议虽然按 id 匹配，但把一条 tool 结果
+    // 夹在另一条前面会让日志和调试看起来像顺序错乱。
+    let insertAt = index + 1;
+    while (insertAt < msgs.length && msgs[insertAt].role === "tool") insertAt += 1;
+    msgs.splice(insertAt, 0, ...patch.results);
   }
 }
 
@@ -591,6 +626,8 @@ async function* runAgenticLoop(
   let contextUsage: NormalizedUsage | null = null;
   let reasoningBuffer: string | null = null;
   let roundCount = 0;
+  // 最后一轮模型说过的正文。打满上限时要留下它，而不是只报一句上限。
+  let lastContent = "";
 
   while (toolCallCount < maxToolCalls) {
     roundCount += 1;
@@ -694,13 +731,22 @@ async function* runAgenticLoop(
         });
       }
       yield { type: "loopProgress", progress: { round: roundCount, toolCalls: toolCallCount, maxToolCalls } };
+      if (response.content?.trim()) lastContent = response.content;
     } else {
       return { extraMessages, finalText: response.content, finalReasoning: reasoningBuffer, accumulatedUsage, contextUsage };
     }
   }
 
   logger.warn(`Max tool calls (${maxToolCalls}) reached`);
-  return { extraMessages, finalText: null, accumulatedUsage, contextUsage, maxToolCallsReached: true };
+  // 和流式那边同理：把已经生成的内容留下，别让用户以为这一轮什么都没产出。
+  return {
+    extraMessages,
+    finalText: lastContent.trim() || null,
+    finalReasoning: reasoningBuffer,
+    accumulatedUsage,
+    contextUsage,
+    maxToolCallsReached: true,
+  };
 }
 
 export async function* runAgenticLoopStreaming(
@@ -723,6 +769,9 @@ export async function* runAgenticLoopStreaming(
   let contextUsage: NormalizedUsage | null = null;
   let reasoningBuffer: string | null = null;
   let roundCount = 0;
+  // 最后一轮模型说过的正文。打满上限时要把这段留在回答里，
+  // 而不是只留一句「已达上限」——它往往是最有价值的那部分（读到什么、判断是什么）。
+  let lastContent = "";
   // 生成速度：思考/正文/工具参数一视同仁累计，跨工具轮次不重置
   const speed = new TokenSpeedTracker();
 
@@ -853,6 +902,8 @@ export async function* runAgenticLoopStreaming(
         });
       }
       yield { type: "loopProgress", progress: { round: roundCount, toolCalls: toolCallCount, maxToolCalls } };
+      // 这一轮有正文就记下来：下一轮可能就没有，或者直接打满上限退出。
+      if (contentBuffer.trim()) lastContent = contentBuffer;
     } else {
       // 正常结束：附带结束快照，用真实 outputTokens 供前端算精确平均
       return {
@@ -869,7 +920,13 @@ export async function* runAgenticLoopStreaming(
   logger.warn(`Max tool calls (${maxToolCalls}) reached`);
   return {
     extraMessages,
-    finalText: null,
+    // 保留这一轮已经生成的内容。
+    //
+    // 之前这里写死 null，结果是：模型跑了 30 次工具、每轮都说了「我先看原文」
+    // 「这段在 X 里」这类话，全部被丢掉，界面上只剩一句「已达到最大工具调用次数」。
+    // 用户看到的是「卡了三十轮然后什么都没干」，而实际上工作已经做了一半。
+    finalText: lastContent.trim() || null,
+    finalReasoning: reasoningBuffer,
     accumulatedUsage,
     contextUsage,
     maxToolCallsReached: true,
@@ -1034,6 +1091,9 @@ export async function chat(
       }
       if (value.denied) {
         await addMessage(sessionId, userMessage);
+        // 权限被拒也是一条会落盘的路径：那一轮的 tool_calls 里可能有没执行的，
+        // 不补齐就会把坏历史写进 jsonl，让这个会话之后一直 4xx。
+        fixUnmatchedToolCalls(extraMessages);
         for (const message of extraMessages) await addMessage(sessionId, message);
         await persistSessionRuntimeMeta(sessionId, run.providerName, run.model, run.thinkingEffort);
         const dummyAssistant: Message = { id: generateId(), role: "assistant", content: "", timestamp: new Date().toISOString() };
@@ -1057,6 +1117,9 @@ export async function chat(
   };
 
   await addMessage(sessionId, userMessage);
+  // 主路径也要补：打满上限时 `calls` 被 `slice(0, remaining)` 截断，
+  // `extraMessages` 里那条 assistant 消息仍带着被截掉的 tool_calls。
+  fixUnmatchedToolCalls(extraMessages);
   for (const message of extraMessages) await addMessage(sessionId, message);
   await addMessage(sessionId, assistantMessage);
   await persistSessionRuntimeMeta(sessionId, run.providerName, run.model, run.thinkingEffort);
@@ -1176,6 +1239,8 @@ export async function* chatStream(
         return { sessionId, userMessage, assistantMessage: cancelledMsg, usage: undefined, contextUsage: undefined };
       }
       if (value.denied) {
+        // 权限被拒：那一轮可能有没执行的 tool_calls，补齐再落盘。
+        fixUnmatchedToolCalls(extraMessages);
         for (const message of extraMessages) await addMessage(sessionId, message);
         await persistSessionRuntimeMeta(sessionId, run.providerName, run.model, run.thinkingEffort);
         yield { chunk: "", done: true };
@@ -1202,6 +1267,8 @@ export async function* chatStream(
     }
   }
 
+  // 主路径：打满上限时被截断的 tool_calls 也要补齐再落盘。
+  fixUnmatchedToolCalls(extraMessages);
   for (const message of extraMessages) {
     await addMessage(sessionId, message);
   }
@@ -1213,7 +1280,6 @@ export async function* chatStream(
     timestamp: new Date().toISOString(),
     ...(finalReasoning ? { reasoning_content: finalReasoning } : {}),
   };
-
   // Only send final content as a chunk if it wasn't already streamed via textChunks
   if (!hasStreamedText) {
     const finalContent = extractTextContent(assistantMessage.content);

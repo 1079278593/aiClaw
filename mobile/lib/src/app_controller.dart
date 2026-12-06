@@ -125,6 +125,13 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     fontSize = prefs.getDouble('appearance-font-size') ?? 16;
     showProcess = prefs.getBool('appearance-show-process') ?? true;
     attachDocument = prefs.getBool('attach-document') ?? false;
+    // 上次选的模型。放在这里读，因为它必须在第一次 `ensureDraft()` 之前就位。
+    final pinnedProvider = prefs.getString('chat-provider') ?? '';
+    final pinnedModel = prefs.getString('chat-model') ?? '';
+    final pinnedThinking = prefs.getString('chat-thinking') ?? '';
+    if (pinnedProvider.isNotEmpty) _pinnedProvider = pinnedProvider;
+    if (pinnedModel.isNotEmpty) _pinnedModel = pinnedModel;
+    if (pinnedThinking.isNotEmpty) _pinnedThinking = pinnedThinking;
     WidgetsBinding.instance.addObserver(this);
     notifyListeners();
   }
@@ -558,7 +565,20 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     await _refreshSessions();
   }
 
-  void openSession(String sessionId) => machine.selectSession(sessionId);
+  /// 打开一条会话。
+  ///
+  /// 会话历史里记着上次用的模型，但用户可能刚刚主动切过。这里把「用户主动选的」
+  /// 盖回去：既然他选了 Command Code，打开一条旧 DeepSeek 会话后再说一句话，
+  /// 不该又发去 DeepSeek。历史只在这条会话本身就是用户最后待的地方时才原样采用。
+  void openSession(String sessionId) {
+    machine.selectSession(sessionId);
+    final runtime = machine.runtimeOf(sessionId);
+    if (_pinnedProvider != null && runtime.lastProvider != _pinnedProvider) {
+      runtime.lastProvider = _pinnedProvider;
+      runtime.lastModel = _pinnedModel ?? runtime.lastModel;
+      runtime.lastThinkingEffort = _pinnedThinking ?? runtime.lastThinkingEffort;
+    }
+  }
 
   bool sendChat(String text, {PersonConsult? person, bool organize = false}) {
     final sessionId = machine.currentSessionId;
@@ -861,17 +881,31 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   String draftModel = '';
   String draftThinking = '';
 
+  /// 用户上次主动选的服务商 / 模型。
+  ///
+  /// 只存在本地，重启后仍是这一套。取值优先级：
+  /// 本次会话用过的（runtime）> 用户主动选过的（这里）> 服务端默认。
+  ///
+  /// 少了中间这一层就会出「每次重启都回到 DeepSeek」：`SessionRuntime` 是内存
+  /// 对象，一重启就没了，于是永远掉回 `config.defaultProvider`，用户会觉得自己
+  /// 选的 Command Code 每次都被改回去。
+  String? _pinnedProvider;
+  String? _pinnedModel;
+  String? _pinnedThinking;
+
   void ensureDraft() {
     final active = config;
     final runtime = machine.current;
     if (active == null) return;
     draftProvider = runtime?.lastProvider?.isNotEmpty == true
         ? runtime!.lastProvider!
-        : active.defaultProvider;
-    draftModel = runtime?.lastModel?.isNotEmpty == true ? runtime!.lastModel! : active.defaultModel;
+        : (_pinnedProvider ?? active.defaultProvider);
+    draftModel = runtime?.lastModel?.isNotEmpty == true
+        ? runtime!.lastModel!
+        : (_pinnedModel ?? active.defaultModel);
     draftThinking = runtime?.lastThinkingEffort?.isNotEmpty == true
         ? runtime!.lastThinkingEffort!
-        : active.defaultThinkingEffort;
+        : (_pinnedThinking ?? active.defaultThinkingEffort);
     draftThinking = active.alignThinking(draftProvider, draftModel, draftThinking);
     if (runtime != null) {
       runtime.lastProvider = draftProvider;
@@ -904,12 +938,25 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _storeDraft() {
+    // 记到本地：只在内存 runtime 上改的话，重启就丢了。
+    _pinnedProvider = draftProvider;
+    _pinnedModel = draftModel;
+    _pinnedThinking = draftThinking;
+    _persistDraft();
     final runtime = machine.current;
     if (runtime == null) return;
     runtime.lastProvider = draftProvider;
     runtime.lastModel = draftModel;
     runtime.lastThinkingEffort = draftThinking;
     notifyListeners();
+  }
+
+  /// 把用户主动选的模型写进本地存储。失败不提示：下次启动退回服务端默认即可。
+  Future<void> _persistDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('chat-provider', draftProvider);
+    await prefs.setString('chat-model', draftModel);
+    await prefs.setString('chat-thinking', draftThinking);
   }
 
   void dismissError(String sessionId) {

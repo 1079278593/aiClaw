@@ -145,3 +145,23 @@ A 在后台收到 toolPermissionRequest(R1)
 4. 同一会话取消后立即重新发送，旧运行的迟到事件不影响新运行。
 5. 快速 A → B → A 后，旧 `sessionLoaded` 不覆盖最新 A 的状态。
 6. 重新生成：本地立刻裁掉目标回答及其之后、提问留下、尾部换成占位；`isBusy` 时拒绝且一条不删；目标是用户消息时拒绝。
+
+## 10. 用哪个模型：三层优先级
+
+发消息时带的 `provider` / `model` / `thinkingEffort` 由 `AppController` 决定，优先级是：
+
+```
+本次会话用过的（SessionRuntime.lastProvider）
+  > 用户主动选过的（本地 SharedPreferences 的 chat-provider / chat-model / chat-thinking）
+    > 服务端默认（config.json 的 defaultProvider / defaultModel）
+```
+
+为什么需要中间这一层：`SessionRuntime` 是内存对象，App 一重启就没了。只靠前后两层的话，用户选了 Command Code，重启后又掉回 `defaultProvider`（他的配置里是 DeepSeek），表现得像「每次都被改回去」。所以 `_storeDraft()` 会把选择写进 `SharedPreferences`，`loadSaved()` 时读回 `_pinned*`。
+
+**会话历史不能盖掉用户的选择。** 每轮结束后服务端会写 `session.lastProvider`，`loadSession` 时回读到 runtime。`openSession()` 因此在 `machine.selectSession()` 之后把 `_pinnedProvider` 盖回去：用户刚选了 Command Code，打开一条旧 DeepSeek 会话再说一句话，不该又发去 DeepSeek。
+
+`chooseProvider()` / `chooseModel()` / `chooseThinking()` 三条路径都经由 `_storeDraft()`，所以「在对话里切模型」是真正的切换：runtime 和本地存储同时更新，下一次 `sendChat()` 读的就是新值。
+
+### 不会跟着变的：compaction
+
+人物自动整理、心得摘要走的是 `config.compaction.provider` / `config.compaction.model`，**不跟随对话页选的模型**。所以同一个页面里可能两种模型都在干活——对话用 Command Code，整理仍用 DeepSeek。这是设计如此（整理用小而便宜的模型），但排查「到底谁在调用」时容易看错。

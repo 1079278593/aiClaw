@@ -11,6 +11,19 @@ export const TAVILY_FETCH_DEPTHS = ["basic", "advanced"] as const;
 export const TAVILY_FETCH_FORMATS = ["markdown", "text"] as const;
 
 export const ProviderNameSchema = z.enum(SUPPORTED_PROVIDERS);
+
+/**
+ * 服务商的中文名。报错文案和设置页都用它。
+ *
+ * 放在 schema 里而不是各页面各写一份：`getProviderCredential` 抛的错会直接显示在
+ * 聊天气泡里，与设置页的标题必须是同一个名字，否则用户对不上「是哪一个没填」。
+ */
+export const PROVIDER_LABELS: Record<ProviderName, string> = {
+  deepseek: "DeepSeek",
+  dashscope: "千问",
+  zai: "智谱",
+  commandcode: "Command Code",
+};
 export const ThinkingEffortSchema = z.enum(THINKING_EFFORTS);
 export const TavilySearchDepthSchema = z.enum(TAVILY_SEARCH_DEPTHS);
 export const TavilyFetchDepthSchema = z.enum(TAVILY_FETCH_DEPTHS);

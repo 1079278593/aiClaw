@@ -18,6 +18,7 @@ import {
   getInitialSession,
   renameSession,
   prepareRegenerate,
+  repairToolCallPairing,
 } from "./index.js";
 import { setLastActiveSession } from "../app-state/index.js";
 
@@ -191,5 +192,68 @@ describe("session", () => {
     const initial = await getInitialSession(testDir);
     expect(initial.personId).toBeUndefined();
     expect(initial.title).toBe("New Chat");
+  });
+
+  describe("repairToolCallPairing", () => {
+    const assistantWithCalls = (ids: string[]) => ({
+      id: "a1",
+      role: "assistant" as const,
+      content: "让我看一下",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      tool_calls: ids.map((id) => ({
+        id,
+        type: "function" as const,
+        function: { name: "read_file", arguments: "{}" },
+      })),
+    });
+    const toolResult = (id: string) => ({
+      id: "t1",
+      role: "tool" as const,
+      content: "内容",
+      timestamp: "2026-01-01T00:00:01.000Z",
+      tool_call_id: id,
+    });
+
+    it("给缺失的 tool_call 补一条占位结果", () => {
+      const messages: any[] = [assistantWithCalls(["c1", "c2"]), toolResult("c1")];
+      repairToolCallPairing(messages);
+      const toolIds = messages.filter((m) => m.role === "tool").map((m) => m.tool_call_id);
+      expect(toolIds).toEqual(["c1", "c2"]);
+      // 补的那条要落在 assistant 后面，不能跑到其它消息之后。
+      expect(messages[1].tool_call_id).toBe("c1");
+      expect(messages[2].tool_call_id).toBe("c2");
+    });
+
+    it("配对完整时不动任何消息", () => {
+      const messages: any[] = [assistantWithCalls(["c1"]), toolResult("c1")];
+      const before = JSON.stringify(messages);
+      repairToolCallPairing(messages);
+      expect(JSON.stringify(messages)).toBe(before);
+    });
+
+    it("历史里坏掉的 tool_calls 读出来就已补齐，不会让会话一直发不出去", async () => {
+      const session = await createSession("坏历史", testDir);
+      await addMessage(session.id, {
+        id: "u1",
+        role: "user",
+        content: "读一下",
+        timestamp: new Date().toISOString(),
+      }, testDir);
+      await addMessage(session.id, {
+        id: "a1",
+        role: "assistant",
+        content: "好的",
+        timestamp: new Date().toISOString(),
+        tool_calls: [
+          { id: "c9", type: "function", function: { name: "read_file", arguments: "{}" } },
+        ],
+      }, testDir);
+
+      const loaded = await loadSession(session.id, testDir);
+      // 关键：读出来的历史里，那个 tool_call 已经有结果了。
+      // 否则下一次请求会被服务商 4xx，整个会话再也发不出去。
+      const tool = loaded.messages.find((m) => m.role === "tool");
+      expect(tool?.tool_call_id).toBe("c9");
+    });
   });
 });

@@ -26,6 +26,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   final _secrets = <String, TextEditingController>{};
   final _cleared = <String>{};
   final _triliumUrl = TextEditingController();
+  /// 单轮工具调用上限。以文字编辑，空串表示沿用服务端值。
+  final _maxToolCalls = TextEditingController();
   List<_ProviderRow> _providers = [];
   String _provider = '';
   String _model = '';
@@ -34,6 +36,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   /// 载入时的 Trilium 地址。地址框和密钥框不同：它一进来就有值，
   /// 所以要拿「当前值 != 载入值」判断有没有改，不能按「非空」判断。
   var _triliumUrlAtLoad = '';
+  /// 载入时的工具调用上限，用来判断有没有改过。和地址框同理。
+  var _maxToolCallsAtLoad = '';
   var _tavilyConfigured = false;
   String? _error;
   var _loading = true;
@@ -120,6 +124,13 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     }
     final tavily = data['tavily'];
     if (tavily is Map) _tavilyConfigured = tavily['configured'] == true;
+    final maxToolCalls = data['maxToolCalls'];
+    if (maxToolCalls is num) {
+      final text = '${maxToolCalls.toInt()}';
+      // 不覆盖用户正在输入的内容：只在服务端值和框里不一样时同步。
+      if (_maxToolCalls.text != text) _maxToolCalls.text = text;
+      _maxToolCallsAtLoad = text;
+    }
   }
 
   _ProviderRow? get _selected {
@@ -132,6 +143,13 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   String _statusLabel(String name, String key, bool configured) {
     final filled = configured && !_cleared.contains(key);
     return '$name（${filled ? '已填写' : '未填写'}）';
+  }
+
+  /// 单轮工具调用上限。空表示不修改（沿用服务端现值）。
+  int? _maxToolCallsValue() {
+    final text = _maxToolCalls.text.trim();
+    if (text.isEmpty) return null;
+    return int.tryParse(text);
   }
 
   Map<String, Object?> _body() {
@@ -149,6 +167,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       'providers': providers,
       'trilium': trilium,
     };
+    final maxToolCalls = _maxToolCallsValue();
+    if (maxToolCalls != null) body['maxToolCalls'] = maxToolCalls;
     final tavily = _secretValue('tavily');
     if (tavily != null) body['tavily'] = {'apiKey': tavily};
     return body;
@@ -251,6 +271,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     }
     _cleared.clear();
     _triliumUrlAtLoad = _triliumUrl.text.trim();
+    _maxToolCallsAtLoad = _maxToolCalls.text.trim();
     setState(() {
       _error = null;
       _savedAt = DateTime.now();
@@ -269,7 +290,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     for (final entry in _secrets.entries) {
       if (entry.value.text.trim().isNotEmpty) return true;
     }
-    return _triliumUrl.text.trim() != _triliumUrlAtLoad;
+    if (_triliumUrl.text.trim() != _triliumUrlAtLoad) return true;
+    return _maxToolCalls.text.trim() != _maxToolCallsAtLoad;
   }
 
   String get _saveLabel {
@@ -379,6 +401,22 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                   onChanged: (value) {
                     if (value != null) setState(() => _model = value);
                   },
+                ),
+                const SizedBox(height: AiSpace.s3),
+                const _SectionTitle('对话上限'),
+                const SizedBox(height: AiSpace.s1),
+                TextField(
+                  controller: _maxToolCalls,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: '单轮工具调用上限',
+                    helperText: '一轮对话里最多允许模型调用多少次工具（读写文件、搜网页等）。'
+                        '这是应用侧的保护，不是模型自身的限制：不设上限时，模型偶尔会'
+                        '反复读同一个文件停不下来，一次对话就能把额度烧光。'
+                        '到上限会先停下，再发一句就能继续。',
+                    helperMaxLines: 4,
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: AiSpace.s3),
                 const _SectionTitle('模型密钥'),

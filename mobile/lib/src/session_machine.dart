@@ -73,8 +73,7 @@ class SessionMachine {
     _emit();
   }
 
-  void respondPermission(bool allowed) {
-    final runtime = current;
+  void respondPermission(bool allowed) {    final runtime = current;
     final pending = runtime?.pendingPermission;
     if (runtime == null || pending == null) return;
     _send({
@@ -180,6 +179,8 @@ class SessionMachine {
     if (sessionId == null) return;
     final runtime = runtimeOf(sessionId);
     runtime.title = session['title'] as String?;
+    // 会话历史里记的模型先照收。是否采用它由 `AppController.adoptSession` 决定：
+    // 这一层只管「会话自己说了什么」，不该知道用户偏好。
     runtime.lastProvider = session['lastProvider'] as String?;
     runtime.lastModel = session['lastModel'] as String?;
     runtime.lastThinkingEffort = session['lastThinkingEffort'] as String?;
@@ -425,8 +426,7 @@ class SessionRuntime {
   String? title;
   String? lastProvider;
   String? lastModel;
-  String? lastThinkingEffort;
-  /// 本会话勾选的领域（plan_experts §4）。名单以服务端为准，界面上不写死。
+  String? lastThinkingEffort;  /// 本会话勾选的领域（plan_experts §4）。名单以服务端为准，界面上不写死。
   List<String>? experts;
   /// 人在候选条上选定的人。下一次发送时随 `chatMessage` 带给服务端，
   /// 之后由服务端记在会话上（plan_people_links §7）。

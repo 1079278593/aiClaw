@@ -23,6 +23,7 @@ import {
   DEFAULT_TOOLS_CONFIG,
   DEFAULT_APP_UPDATE_CONFIG,
   SUPPORTED_PROVIDERS,
+  PROVIDER_LABELS,
   type Config,
   type FSConfig,
   type FSPolicy,
@@ -311,9 +312,13 @@ function validateConfig(userConfig: Partial<Config>): Config {
 export function getProviderCredential(config: Config, provider: ProviderName): ProviderCredential {
   const credential = config.providers[provider];
   if (!credential?.apiKey) {
-    throw new ConfigError(`API Key is required for provider '${provider}'. Please update config.json.`, {
-      code: "config_validation_error",
-    });
+    // 这句会直接显示在聊天气泡里。原来只写「API Key is required for provider 'x'」，
+    // 用户看不出「是我没填」还是「服务商挂了」——尤其在刚填过 key、以为已经生效时。
+    const label = PROVIDER_LABELS[provider] ?? provider;
+    throw new ConfigError(
+      `还没有填写「${label}」的密钥。到「更多 → 服务与模型」填好再发。`,
+      { code: "config_validation_error" },
+    );
   }
   return credential;
 }

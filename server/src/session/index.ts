@@ -14,6 +14,47 @@ import { EXPERTS_MAX, normalizeExpertIds } from "../experts/index.js";
 const SESSION_METADATA_ROLE = "system";
 const DEFAULT_SESSION_TITLE = "New Chat";
 
+/**
+ * 修掉历史里不成对的 `tool_calls`。
+ *
+ * 协议要求：一条 `assistant.tool_calls` 后面必须紧跟每个 `tool_call_id` 的
+ * `tool` 结果。做不到时，请求会被服务商直接拒绝（DeepSeek 与 Command Code
+ * 都会，只是报错文案不同）。历史里一旦混进这种结构，**这个会话之后就再也发不出去**，
+ * 表现成「过一会儿又能用了」「换个服务商就好了」「心得模块不能用但聊天可以」——
+ * 全是因为那一条坏记录。
+ *
+ * 写路径已经在 `chat/index.ts` 用 `fixUnmatchedToolCalls` 补齐了；这里处理的是
+ * **已经落盘的旧数据**：读的时候补一条占位结果，用户不必删会话。
+ *
+ * 只读侧修补、不回写文件：读路径不该悄悄改用户数据。
+ */
+export function repairToolCallPairing(messages: Message[]): void {
+  const matched = new Set<string>();
+  for (const msg of messages) {
+    if (msg.role === "tool" && msg.tool_call_id) matched.add(msg.tool_call_id);
+  }
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.role !== "assistant" || !msg.tool_calls?.length) continue;
+    const missing = msg.tool_calls.filter((tc) => !matched.has(tc.id));
+    if (missing.length === 0) continue;
+    // 插到这组已有 tool 结果的末尾，保持工具结果连续。
+    let insertAt = i + 1;
+    while (insertAt < messages.length && messages[insertAt].role === "tool") insertAt += 1;
+    messages.splice(
+      insertAt,
+      0,
+      ...missing.map((tc) => ({
+        id: generateId(),
+        role: "tool" as const,
+        content: "（这条工具调用当时没有执行完成）",
+        timestamp: msg.timestamp,
+        tool_call_id: tc.id,
+      })),
+    );
+  }
+}
+
 export function generateId(): string {
   return randomBytes(16).toString("hex");
 }
@@ -114,6 +155,8 @@ export async function loadSession(sessionId: string, userDataDir?: string): Prom
       logger.warn(`Failed to parse message in ${sessionPath}: ${(error as Error).message}`);
     }
   }
+
+  repairToolCallPairing(messages);
 
   const firstMsg = messages[0];
   const lastMsg = messages[messages.length - 1];

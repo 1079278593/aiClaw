@@ -23,6 +23,8 @@ class _Api extends ApiClient {
     {'id': 's1', 'title': '很长的对话名称用来挤压窄屏布局', 'updatedAt': '2026-01-01T00:00:00.000Z'},
   ];
   int created = 0;
+  /// 只数「人物会话」的创建（`/api/people/xxx/sessions`），用来断言自动建会话。
+  int createdPersonSessions = 0;
   /// 直接关系。`/links` 的增删改都记在这里，用来断言打的是边表接口。
   List<Map<String, Object?>> links = [];
   /// 可添加的其它人物（关系编辑时从 `/api/people` 里选）。
@@ -81,8 +83,10 @@ class _Api extends ApiClient {
   }) async {
     if (method == 'POST' && uri.path.endsWith('/sessions')) {
       created += 1;
+      final isPersonSession = uri.path.contains('/api/people/');
+      if (isPersonSession) createdPersonSessions += 1;
       final session = {
-        'id': 'new$created',
+        'id': isPersonSession ? 'created-$createdPersonSessions' : 'new$created',
         'title': '新对话',
         'updatedAt': '2026-02-01T00:00:00.000Z',
       };
@@ -258,6 +262,26 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     // 拖过屏宽 22% 就翻页，而不是滑回去。
     expect(currentPane(tester), '对话');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('人物没有对话时，滑进对话页会自动建一条（不会串到聊天页的会话）', (tester) async {
+    final api = _Api()..sessions = [];
+    final controller = AppController(api: api)..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+    expect(currentPane(tester), '档案');
+
+    await swipe(tester, -260);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 关键：这里必须是**这个人的**会话。
+    // 以前 `_consultPane` 会兜底到 `machine.currentSessionId`，也就是聊天页
+    // 当前那条会话——从别人页面发出去的消息会写进一条完全无关的对话里。
+    expect(api.createdPersonSessions, 1,
+        reason: '进入对话页就该为这个人建一条会话，而不是借用聊天页的');
+    expect(controller.machine.currentSessionId, 'created-1',
+        reason: '发送目标必须切到这条新建的人物会话');
+    expect(find.text('很长的对话名称用来挤压窄屏布局'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
