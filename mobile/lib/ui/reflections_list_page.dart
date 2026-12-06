@@ -66,6 +66,10 @@ String _folderKey(String path) {
   return path;
 }
 
+/// 默认投放文件夹：服务端每次读都会补回来，所以不能删也不能改名。
+/// 与 `server/src/reflections/paths.ts` 的 `isReservedFolder` 同一口径。
+bool _isReservedFolder(String path) => _folderKey(path) == 'inbox';
+
 
 class ReflectionsListPage extends StatefulWidget {
   const ReflectionsListPage({super.key, required this.controller});
@@ -150,6 +154,14 @@ class _ReflectionsListPageState extends State<ReflectionsListPage> {
   }
 
   Future<void> _folderMenu(_Node folder) async {
+    // `inbox` 在服务端每次读都会补回来：删掉等于删完立刻重建，
+    // 改名等于凭空多出一个空目录。菜单里就不该出现这两项。
+    if (_isReservedFolder(folder.path)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('默认文件夹不能删除或重命名，新心得默认存这里')),
+      );
+      return;
+    }
     final action = await pickSheetAction(context, const [
       AiSheetAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
       AiSheetAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
@@ -512,6 +524,12 @@ class _NotesPageState extends State<_NotesPage> {
   }
 
   Future<void> _childFolderMenu(_Node folder) async {
+    if (_isReservedFolder(folder.path)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('默认文件夹不能删除或重命名，新心得默认存这里')),
+      );
+      return;
+    }
     final action = await pickSheetAction(context, const [
       AiSheetAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
       AiSheetAction('delete', '删除文件夹', Icons.delete_outline, danger: true),
@@ -554,6 +572,12 @@ class _NotesPageState extends State<_NotesPage> {
   }
 
   Future<void> _currentFolderMenu() async {
+    if (_isReservedFolder(_folder.path)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('默认文件夹不能删除或重命名，新心得默认存这里')),
+      );
+      return;
+    }
     final action = await pickSheetAction(context, const [
       AiSheetAction('rename', '重命名文件夹', Icons.drive_file_rename_outline),
       AiSheetAction('delete', '删除文件夹', Icons.delete_outline, danger: true),

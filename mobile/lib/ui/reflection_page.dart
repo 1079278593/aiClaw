@@ -1037,13 +1037,31 @@ class _ReflectionPageState extends State<ReflectionPage> {
               ],
             ),
             Divider(height: 16, color: scheme.onSurface.withValues(alpha: 0.2)),
-            Text('听写文本', style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 2),
-            Text(
-              excerpt,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium,
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('听写文本', style: Theme.of(context).textTheme.labelLarge),
+                      const SizedBox(height: 2),
+                      Text(
+                        excerpt,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+                // 长按是「知道了才会用」的手势：录音最常做的事是删掉重录，
+                // 藏起来就等于做不到。给一个看得见的入口，长按继续保留。
+                IconButton(
+                  tooltip: '录音操作',
+                  onPressed: () => unawaited(_showAudioMenu(item)),
+                  icon: const Icon(Icons.more_horiz, size: 20),
+                ),
+              ],
             ),
           ],
         ),

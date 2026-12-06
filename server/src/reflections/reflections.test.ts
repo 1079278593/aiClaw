@@ -464,6 +464,19 @@ describe("reflections store", () => {
     expect(await listReflections({ userDataDir: dir })).toHaveLength(0);
     expect(created.path).toBe("reflections/主题A/散步.md");
   });
+
+  it("refuses to delete or rename inbox: it is rebuilt on every read", async () => {
+    const dir = await setup();
+    await createReflection({ title: "甲", body: "正文", folder: "inbox", userDataDir: dir });
+
+    // 真删了也会被 ensureReflectionsDirs 补回来，界面看到的就是「删除无效」，
+    // 所以必须在接口层拒绝，而不是让它静默假成功。
+    await expect(deleteReflectionFolder("reflections/inbox", dir)).rejects.toThrow(/默认文件夹/);
+    await expect(renameReflectionFolder({ path: "reflections/inbox", name: "收件箱", userDataDir: dir })).rejects.toThrow(/默认文件夹/);
+
+    expect(await readdir(path.join(dir, "reflections"))).toContain("inbox");
+    expect(await listReflections({ userDataDir: dir })).toHaveLength(1);
+  });
 });
 
 function isAssetsDirNameLike(name: string): boolean {

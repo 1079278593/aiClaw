@@ -32,6 +32,7 @@ import {
   ReflectionsError,
   ROOT_REL,
   assertUnderRoot,
+  isReservedFolder,
   normalizeRel,
   reflectionsRoot,
   resolveFolder,
@@ -476,6 +477,10 @@ export function createReflectionsStore(options: ReflectionsStoreOptions = {}) {
   }): Promise<{ path: string } & IndexSynced> {
     const workingDir = input.userDataDir ?? userDataDir;
     const { relativePath, absolutePath } = await assertRealFolder(input.path, workingDir);
+    // 同上：改名后 `inbox` 会被立刻补回来，界面看起来像「复制了一份」。
+    if (isReservedFolder(relativePath)) {
+      throw new ReflectionsError("默认文件夹不能重命名（新心得默认存这里）", 400);
+    }
     const name = sanitizeFolderName(input.name || "");
     if (!name) throw new ReflectionsError("文件夹名不能为空", 400);
     const parentRel = path.posix.dirname(relativePath);
@@ -497,7 +502,12 @@ export function createReflectionsStore(options: ReflectionsStoreOptions = {}) {
 
   async function deleteReflectionFolder(folderPath: string, dir?: string): Promise<IndexSynced> {
     const workingDir = dir ?? userDataDir;
-    const { absolutePath } = await assertRealFolder(folderPath, workingDir);
+    const { absolutePath, relativePath } = await assertRealFolder(folderPath, workingDir);
+    // inbox 是默认投放层，每次读路径都会补回来：真删掉也只会「删完即重建」，
+    // 用户看到的是「删除没反应」。明确拒绝，比静默假成功好。
+    if (isReservedFolder(relativePath)) {
+      throw new ReflectionsError("默认文件夹不能删除（新心得默认存这里）", 400);
+    }
     await rm(absolutePath, { recursive: true, force: true });
     const indexSynced = await syncDirs([path.dirname(absolutePath)], "delete");
     return { indexSynced };

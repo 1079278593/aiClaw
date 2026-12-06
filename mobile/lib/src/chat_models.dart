@@ -236,7 +236,55 @@ List<DisplayMessage> parseHistory(Object? raw) {
       images: _imagesOf(item['content']),
     ));
   }
-  return messages;
+  return _mergeToolTurns(messages);
+}
+
+/// 把一轮里「纯工具调用」的 assistant 行并入这一轮最后那条回答。
+///
+/// 历史里一轮落成多行：`assistant(tool_calls)`、若干 `tool` 结果、
+/// `assistant(正文)`；而生成过程中它们全在**同一条** `DisplayMessage` 里。
+/// 不合并的话，重新进入会话后气泡里的提案动作会被挂到正文为空的工具气泡上：
+/// 关掉「显示过程」时那条气泡整条不画，动作就跟着消失。这就是「生成时有、
+/// 重新进入后没了」的来源——同一个东西因为读的形态不同而位置不同。
+///
+/// 合并后一轮只剩一条 assistant：工具、正文都在上面，正文为空才不画。
+List<DisplayMessage> _mergeToolTurns(List<DisplayMessage> messages) {
+  final out = <DisplayMessage>[];
+  var pending = <DisplayMessage>[];
+
+  void flushPending() {
+    out.addAll(pending);
+    pending = <DisplayMessage>[];
+  }
+
+  for (final message in messages) {
+    if (message.role != 'assistant') {
+      flushPending();
+      out.add(message);
+      continue;
+    }
+    final bodyless = message.text.isEmpty && message.reasoning.isEmpty;
+    if (bodyless && message.tools.isNotEmpty) {
+      pending.add(message);
+      continue;
+    }
+    if (pending.isNotEmpty) {
+      // 工具在前、正文在后：和生成时累积的顺序一致。
+      // 最后那条即使正文为空（被取消、只有工具）也照收，别把工具留在半空。
+      final merged = pending;
+      pending = <DisplayMessage>[];
+      message.tools.insertAll(0, merged.expand((item) => item.tools));
+      if (message.reasoning.isEmpty) {
+        message.reasoning = merged
+            .map((item) => item.reasoning)
+            .firstWhere((text) => text.isNotEmpty, orElse: () => '');
+      }
+    }
+    if (bodyless && message.tools.isEmpty) continue; // 空壳没有任何可见内容
+    out.add(message);
+  }
+  flushPending();
+  return out;
 }
 
 String _textOf(Object? content) {

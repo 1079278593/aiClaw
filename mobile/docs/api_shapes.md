@@ -295,8 +295,8 @@ reflections/<folder>/
 | `POST /api/reflections/parse` | 只解析记事本粘贴，不写盘 |
 | `POST /api/reflections/import` | `{ text?\|sourcePath?, folder?, dryRun?, deleteSource? }` 拆篇写入 |
 | `POST /api/reflections/mkdir` | `{ folder }` |
-| `POST /api/reflections/rename-folder` | `{ path, name }`，连同里面的笔记和附件一起改名 |
-| `DELETE /api/reflections/folder?path=` | 删除文件夹及其中全部笔记与附件 |
+| `POST /api/reflections/rename-folder` | `{ path, name }`，连同里面的笔记和附件一起改名；`reflections/inbox` 返回 400（默认投放层会被立刻补回来） |
+| `DELETE /api/reflections/folder?path=` | 删除文件夹及其中全部笔记与附件；`reflections/inbox` 返回 400，理由同上 |
 | `POST /api/reflections/move` | `{ from, toFolder?\|toPath? }`；成对迁移 sidecar |
 | `POST /api/reflections/organize-by-date` | `{ path }` → 移到 `YYYY/MM/`；成对迁移 sidecar |
 | `POST /api/reflections/media` | `multipart/form-data`：`path`（篇 md）、`file`、可选 `kind=audio\|image`、`transcript`、`crop=left,top,width,height`（0..1 比例，仅图片）。图片会裁剪/限边/重编码后落盘，返回 `{ id, relativeSrc, mediaPath, marker, kind, bytes, width?, height? }` |

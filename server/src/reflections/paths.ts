@@ -10,6 +10,19 @@ export class ReflectionsError extends Error {
 /** 心得区顶层路径。v2 起不再有 inputs/ 模块根。 */
 export const ROOT_REL = "reflections";
 
+/**
+ * 默认投放文件夹。它由 `ensureReflectionsDirs` 在每个读路径上补齐，
+ * 所以「删掉」等于删完立刻重建：界面看起来像没删成功。
+ * 同理重命名也只是让旧名字被重建、多出一个空目录。
+ */
+export const INBOX_REL = "reflections/inbox";
+
+/** 是否为不能删除 / 重命名的系统文件夹。 */
+export function isReservedFolder(relativePath: string): boolean {
+  return normalizeRel(relativePath) === INBOX_REL;
+}
+
+
 export function reflectionsRoot(userDataDir?: string): string {
   return getPaths(userDataDir).reflections;
 }

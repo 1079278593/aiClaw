@@ -1720,12 +1720,22 @@ class _MessageTileState extends State<_MessageTile> {
     // 占位还在压着时，内容一律当作「还没有」，等下限期满再一次性铺开。
     final hasReasoning = !waiting && showProcess && message.reasoning.isNotEmpty;
     final hasTools = !waiting && showProcess && message.tools.isNotEmpty;
+    // 动作先算：它不受「显示过程」开关影响。
+    // 一轮如果只有工具没有正文，关掉过程后气泡就空了；可动作还挂在上面，
+    // 跟着气泡一起不画，就成了「提案在，入口没了」。有动作为由保留气泡。
+    final actions = <Widget>[];
+    if (!mine) {
+      for (final ref in proposalsInMessage(message)) {
+        actions.add(PendingApplyButton(controller: widget.controller, ref: ref));
+      }
+    }
     // 语音占位气泡正文是空的（还在识别），不能因为「没内容」被丢掉；
     // 正在等第一段内容的助手气泡同理——它就是「正在生成」的唯一落点。
     if (message.text.isEmpty &&
         !hasReasoning &&
         !hasTools &&
         message.images.isEmpty &&
+        actions.isEmpty &&
         !message.transcribing &&
         message.transcribeError == null &&
         !waiting) {
@@ -1734,12 +1744,6 @@ class _MessageTileState extends State<_MessageTile> {
 
     // 气泡外壳（圆角、内边距、最大宽度、朝向）统一在 `AiChatCell` 里，
     // 三个页面共用一份；这里只决定「里面放什么」和「有没有动作」。
-    final actions = <Widget>[];
-    if (!mine) {
-      for (final ref in proposalsInMessage(message)) {
-        actions.add(PendingApplyButton(controller: widget.controller, ref: ref));
-      }
-    }
     return AiChatCell.frame(
       context: context,
       mine: mine,
