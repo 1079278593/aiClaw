@@ -206,6 +206,40 @@ onSelectionChanged: (picked) {
 反例：把不适用的情况回退成 `keys.first`。界面会一直亮着第一项，用户点了
 「对话」却看不出切换发生了——它在用一个高亮撒谎。
 
+## 文档与文本：行标记（diff / 高亮复用同一套几何）
+
+大段原文（提交前的改动、搜索结果、批注）都用**单栏行列表**，不要并排两栏。
+两栏在窄屏上每行只剩十来个字、换行位置还不同，眼睛要在两栏之间找对应行——
+「几乎没法认真对比」。
+
+| 元素 | 规格 |
+| --- | --- |
+| 行 | `display:flex`，行号 26 宽、右对齐、`muted`、等宽数字，正文等宽字体 |
+| 行内边距 | 上下 8（`--space-1`），右侧 16，左侧留出 3 宽的竖线槽 |
+| 行高 | 1.6 |
+| 改动行 | 左侧 3 宽竖线 + 本色浅底；新增 `--diff-add-line`/`--diff-add-bg`/`--diff-add-text`，删除换 `del` 一组 |
+| 未改动 | 无底、无竖线，字色 `text2` |
+| 折叠 | 连续未改动超过 3 行时，折成一行「⋯ 未改动 N 行」，首尾各留一行上下文 |
+| 统计 | 顶部 `+N −M 行`，等宽数字；增删各自用自己那套字色 |
+| 图例 | 底部两个 10×10 色块 + 文字，说明哪色代表什么 |
+
+三条硬规则：
+
+1. **只做到行级。** 不做词级/字符级高亮——中文没有空格分词，字符级在整行
+   几乎全变时会糊成一片色块，反而更难读。行级已经能让人一眼看出「哪几行动了」。
+2. **颜色只认 `--diff-*`。** 六个别名（`add/del` × `bg/line/text`）在 `tokens.json`
+   里三套主题各定义一份，与其他颜色一起分发。不要在页面里挑 `--success` 拼一个出来。
+3. **行标记与「文档高亮」是两件事，共用几何。** 行标记 = 结构化对比（谁比谁多了
+   哪几行，有增删语义）；文档高亮 = 单篇文本上的标注（搜索命中、批注、待办）。
+   后者将来复用 `.pending-diff-line` 的间距/行号/竖线槽，换一套颜色变量即可，
+   不要重新发明 padding 与 border-left。
+
+落点：
+- App `mobile/lib/ui/widgets/ai_diff_view.dart`、算法 `mobile/lib/src/text_diff.dart`
+- Web `server/src/server/public/js/diff-lines.js`、样式 `styles/shell.css` 的 `.pending-diff-*`
+- 守卫测试：`mobile/test/ai_diff_view_test.dart`、`mobile/test/text_diff_test.dart`、
+  `server/src/server/public/diff-lines.test.ts`、`web-tokens.test.ts`（增删配色对比度 ≥ 4.5:1）
+
 ## 弹窗与轻提示
 | 情况 | 用什么 | 不用什么 |
 | --- | --- | --- |

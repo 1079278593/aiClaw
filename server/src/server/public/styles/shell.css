@@ -2040,31 +2040,118 @@ body.reflections-panel #doc-preview-content {
   word-break: break-all;
 }
 
+.pending-diff-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+
+.pending-diff-summary b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pending-diff-summary b.add { color: var(--diff-add-text); }
+.pending-diff-summary b.del { color: var(--diff-del-text); }
+
 .pending-diff {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
-.pending-diff-col h4 {
-  margin: 0 0 var(--space-1);
-  font-size: var(--font-caption);
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.pending-diff-col pre {
-  margin: 0;
-  padding: var(--space-2);
+/* 单栏逐行对比。行样式是这套「行标记」的唯一定义处：
+   新增/删除各有底色、左侧竖线、文字色，全部来自 tokens.json 的 --diff-*。
+   将来要做文档高亮（搜索命中、批注），复用 .diff-line 的几何，换一套颜色变量，
+   不要再写一份 padding 和 border-left。 */
+.pending-diff-rows {
   border: 1px solid var(--line, #eee);
   border-radius: var(--radius-sm);
-  background: var(--surface-2, #f7f5f0);
+  overflow: hidden;
   font-size: var(--font-xs);
-  line-height: 1.5;
+}
+
+.pending-diff-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-left: 3px solid transparent;
+  line-height: 1.6;
+}
+
+.pending-diff-line .no {
+  flex: 0 0 26px;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.pending-diff-line code {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: inherit;
+  color: var(--text2);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 220px;
-  overflow: auto;
+  background: none;
+  padding: 0;
+}
+
+.pending-diff-line.add {
+  background: var(--diff-add-bg);
+  border-left-color: var(--diff-add-line);
+}
+
+.pending-diff-line.add code { color: var(--diff-add-text); }
+
+.pending-diff-line.del {
+  background: var(--diff-del-bg);
+  border-left-color: var(--diff-del-line);
+}
+
+.pending-diff-line.del code { color: var(--diff-del-text); }
+
+.pending-diff-fold {
+  padding: var(--space-1) var(--space-2);
+  background: var(--surface-2, #f3f0e8);
+  color: var(--muted);
+  font-size: var(--font-caption);
+}
+
+.pending-diff-legend {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--font-caption);
+  color: var(--muted);
+}
+
+.pending-diff-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.pending-diff-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-hairline);
+  border-left: 2px solid transparent;
+}
+
+.pending-diff-legend i.add {
+  background: var(--diff-add-bg);
+  border-left-color: var(--diff-add-line);
+}
+
+.pending-diff-legend i.del {
+  background: var(--diff-del-bg);
+  border-left-color: var(--diff-del-line);
 }
 
 .pending-actions {

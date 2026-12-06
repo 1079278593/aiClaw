@@ -2,6 +2,7 @@ import 'package:aiclaw_mobile/src/api_client.dart';
 import 'package:aiclaw_mobile/src/app_controller.dart';
 import 'package:aiclaw_mobile/ui/ai_theme.dart';
 import 'package:aiclaw_mobile/ui/pending_review_sheet.dart';
+import 'package:aiclaw_mobile/ui/widgets/ai_diff_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,18 +80,26 @@ Future<_Api> _open(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('打开后同时显示改前与改后，不用点之前先猜', (tester) async {
+  testWidgets('打开后同时看到改前改后，不用先猜', (tester) async {
     await _open(tester);
 
     expect(find.text('查看改动'), findsOneWidget);
-    expect(find.text('现在'), findsOneWidget);
-    expect(find.text('应用后'), findsOneWidget);
+    // 单栏逐行对比：改前的原文和改后的新文都在，且不再有「现在 / 应用后」两栏。
     expect(find.textContaining('原来的正文'), findsOneWidget);
     expect(find.textContaining('改过的正文'), findsOneWidget);
+    expect(find.text('现在'), findsNothing);
+    expect(find.text('应用后'), findsNothing);
     expect(find.text('把结尾改得更短'), findsOneWidget);
     // 确认动作排在看之后，文案要说清是「确认」而不是又一次「应用」。
     expect(find.text('确认应用'), findsOneWidget);
     expect(find.text('丢弃'), findsOneWidget);
+  });
+
+  testWidgets('改动的行有增删统计，读得出动了多少', (tester) async {
+    await _open(tester);
+    // 一删一增两行，头部给出 +1 / −1。
+    expect(find.text('+1'), findsOneWidget);
+    expect(find.text('−1'), findsOneWidget);
   });
 
   testWidgets('确认应用才真的发 apply', (tester) async {
@@ -104,7 +113,7 @@ void main() {
     expect(find.text('确认应用'), findsNothing);
   });
 
-  testWidgets('新建提案时「现在」说明是空文件，不是空白一片', (tester) async {
+  testWidgets('新建提案时说明是空文件，不是空白一片', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final api = _Api(base: '');
     final controller = AppController(api: api)
@@ -137,6 +146,14 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('新建文件'), findsOneWidget);
+    // 新建时旧内容为空：整篇都是新增行，不能只留一片空白让人猜。
+    expect(find.textContaining('改过的正文'), findsOneWidget);
+    final tokens = AiTokens.of(tester.element(find.byType(AiDiffView)));
+    final colors = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((t) => t.style?.color)
+        .toList();
+    expect(colors, contains(tokens.diffAddText));
+    expect(colors, isNot(contains(tokens.diffDelText)));
   });
 }

@@ -75,6 +75,12 @@ class AiTokens extends ThemeExtension<AiTokens> {
     required this.successSoft,
     required this.warning,
     required this.warningSoft,
+    required this.diffAddBg,
+    required this.diffAddLine,
+    required this.diffAddText,
+    required this.diffDelBg,
+    required this.diffDelLine,
+    required this.diffDelText,
   });
 
   /// 辅助文字：时间戳、单位、提示（`--muted`）。
@@ -91,6 +97,24 @@ class AiTokens extends ThemeExtension<AiTokens> {
 
   /// 警告的浅底。
   final Color warningSoft;
+
+  /// 改动对比里「新增」那一行的底色（`--diff-add-bg`）。
+  final Color diffAddBg;
+
+  /// 新增行左侧那道竖线（`--diff-add-line`）。
+  final Color diffAddLine;
+
+  /// 新增行的文字色（`--diff-add-text`）。比正文稍深，保证压在自己底色上仍可读。
+  final Color diffAddText;
+
+  /// 改动对比里「删除」那一行的底色。
+  final Color diffDelBg;
+
+  /// 删除行左侧那道竖线。
+  final Color diffDelLine;
+
+  /// 删除行的文字色。
+  final Color diffDelText;
 
   /// 正文的阅读行高。
   ///
@@ -111,6 +135,12 @@ class AiTokens extends ThemeExtension<AiTokens> {
       successSoft: colors.successSoft,
       warning: colors.warning,
       warningSoft: colors.warningSoft,
+      diffAddBg: colors.diffAddBg,
+      diffAddLine: colors.diffAddLine,
+      diffAddText: colors.diffAddText,
+      diffDelBg: colors.diffDelBg,
+      diffDelLine: colors.diffDelLine,
+      diffDelText: colors.diffDelText,
     );
   }();
 
@@ -124,6 +154,12 @@ class AiTokens extends ThemeExtension<AiTokens> {
     Color? successSoft,
     Color? warning,
     Color? warningSoft,
+    Color? diffAddBg,
+    Color? diffAddLine,
+    Color? diffAddText,
+    Color? diffDelBg,
+    Color? diffDelLine,
+    Color? diffDelText,
   }) {
     return AiTokens(
       muted: muted ?? this.muted,
@@ -131,6 +167,12 @@ class AiTokens extends ThemeExtension<AiTokens> {
       successSoft: successSoft ?? this.successSoft,
       warning: warning ?? this.warning,
       warningSoft: warningSoft ?? this.warningSoft,
+      diffAddBg: diffAddBg ?? this.diffAddBg,
+      diffAddLine: diffAddLine ?? this.diffAddLine,
+      diffAddText: diffAddText ?? this.diffAddText,
+      diffDelBg: diffDelBg ?? this.diffDelBg,
+      diffDelLine: diffDelLine ?? this.diffDelLine,
+      diffDelText: diffDelText ?? this.diffDelText,
     );
   }
 
@@ -143,6 +185,12 @@ class AiTokens extends ThemeExtension<AiTokens> {
       successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       warningSoft: Color.lerp(warningSoft, other.warningSoft, t)!,
+      diffAddBg: Color.lerp(diffAddBg, other.diffAddBg, t)!,
+      diffAddLine: Color.lerp(diffAddLine, other.diffAddLine, t)!,
+      diffAddText: Color.lerp(diffAddText, other.diffAddText, t)!,
+      diffDelBg: Color.lerp(diffDelBg, other.diffDelBg, t)!,
+      diffDelLine: Color.lerp(diffDelLine, other.diffDelLine, t)!,
+      diffDelText: Color.lerp(diffDelText, other.diffDelText, t)!,
     );
   }
 }
@@ -162,6 +210,12 @@ ThemeData aiTheme(AppController controller) {
     successSoft: colors.successSoft,
     warning: colors.warning,
     warningSoft: colors.warningSoft,
+    diffAddBg: colors.diffAddBg,
+    diffAddLine: colors.diffAddLine,
+    diffAddText: colors.diffAddText,
+    diffDelBg: colors.diffDelBg,
+    diffDelLine: colors.diffDelLine,
+    diffDelText: colors.diffDelText,
   );
   final family = controller.serif ? 'Georgia' : null;
   final mutedColor = tokens.muted;

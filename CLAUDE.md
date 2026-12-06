@@ -50,6 +50,7 @@
 **单一来源 `design/tokens.json`**：三套主题（`khaki` / `daylight` / `monochrome`）的颜色、
 字号阶梯、间距四档、圆角四档、阴影全在这里，脚本分发到 Web 的 `tokens.css` / `product.css`
 和 App 的 `mobile/lib/ui/ai_theme_colors.g.dart`（`AiRadius` / `AiSpace` / `AiFont`）。
+改动对比的 `--diff-add-*` / `--diff-del-*` 也在同一份里，见 `design/03-components.md` 的「行标记」。
 
 - 那两个落点是**生成物，不要手改**；改值只改 `design/tokens.json`，然后
   `node design/generate-tokens.mjs`（或双击 `design/生成设计令牌.command`）。

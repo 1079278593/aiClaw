@@ -117,6 +117,25 @@ describe("Web 主题 token", () => {
     expect(missing, "存在只被引用、从未定义的变量").toEqual([]);
   });
 
+  it("改动对比的增删配色在三套主题下都读得清", () => {
+    // 行底色压在自己那套文字色上必须达到正文级对比度，否则「高亮」等于把字糊掉。
+    for (const { name, selector } of THEMES) {
+      const vars = themeVars(selector);
+      const pairs: Array<[string, string, string]> = [
+        ["--diff-add-text", "--diff-add-bg", "新增"],
+        ["--diff-del-text", "--diff-del-bg", "删除"],
+      ];
+      for (const [text, bg, label] of pairs) {
+        expect(vars[text], `${name}主题缺少 ${text}`).toBeTruthy();
+        expect(vars[bg], `${name}主题缺少 ${bg}`).toBeTruthy();
+        expect(contrast(vars[text], vars[bg]), `${name}主题 ${label}行`).toBeGreaterThanOrEqual(4.5);
+      }
+      // 增和删必须是两种颜色，不能都是同一档灰。
+      expect(vars["--diff-add-bg"], `${name}主题新增/删除底色相同`).not.toBe(vars["--diff-del-bg"]);
+      expect(vars["--diff-add-text"], `${name}主题新增/删除字色相同`).not.toBe(vars["--diff-del-text"]);
+    }
+  });
+
   it("辅助文字在三套主题下都达到 4.5:1", () => {
     // 时间戳、单位、提示这类小字压在最亮的容器上也要读得清。
     for (const { name, selector } of THEMES) {

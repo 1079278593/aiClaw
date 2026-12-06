@@ -1,4 +1,5 @@
 import { jsonRequest, requestJson } from "../api.js";
+import { diffLines, DIFF_ADDED, DIFF_REMOVED, summarizeDiff } from "../diff-lines.js";
 import { escHtml } from "../format.js";
 
 /**
@@ -104,29 +105,62 @@ export function createPendingFeature({ state, actions }) {
     renderDetail();
   }
 
-  function renderDetail() {
-    const host = document.getElementById("pending-detail");
+  /**
+   * 单栏逐行渲染。未改动的长段落折成一行「⋯ 未改动 N 行」，
+   * 让改过的地方在一屏里——两篇文章并排时做不到这件事。
+   */
+  function renderDiffRows(lines) {
+    if (lines.length === 0) return `<p class="empty-state-copy">没有可对比的内容</p>`;
+    const rows = [];
+    let index = 0;
+    while (index < lines.length) {
+      if (lines[index].kind !== "same") {
+        rows.push(lineRow(lines[index]));
+        index += 1;
+        continue;
+      }
+      const start = index;
+      while (index < lines.length && lines[index].kind === "same") index += 1;
+      const run = lines.slice(start, index);
+      if (run.length <= 3) {
+        for (const line of run) rows.push(lineRow(line));
+      } else {
+        // 首尾各留一行上下文，中间折起来。
+        rows.push(lineRow(run[0]));
+        rows.push(`<div class="pending-diff-fold">⋯ 未改动 ${run.length - 2} 行</div>`);
+        rows.push(lineRow(run[run.length - 1]));
+      }
+    }
+    return `<div class="pending-diff-rows">${rows.join("")}</div>
+      <div class="pending-diff-legend">
+        <span><i class="add"></i>新增</span>
+        <span><i class="del"></i>删除</span>
+      </div>`;
+  }
+
+  function lineRow(line) {
+    const no = line.newLine ?? line.oldLine ?? "";
+    const cls = line.kind === DIFF_ADDED ? "add" : line.kind === DIFF_REMOVED ? "del" : "same";
+    // 空行也要占住高度，否则折起来的段落看不出少了什么。
+    return `<div class="pending-diff-line ${cls}"><span class="no">${no}</span><code>${escHtml(line.text || " ")}</code></div>`;
+  }
+
+  function renderDetail() {    const host = document.getElementById("pending-detail");
     if (!host) return;
     if (!detail) {
       host.innerHTML = "";
       return;
     }
     const meta = detail.meta || {};
+    const lines = diffLines(detail.base || "", detail.proposed || "");
+    const summary = summarizeDiff(lines);
     host.innerHTML = `
       <div class="pending-detail-head">
         <strong>${escHtml(meta.summary || "")}</strong>
         <span class="pending-detail-target">${escHtml(meta.target || "")}</span>
+        ${summary.empty ? "" : `<span class="pending-diff-summary"><b class="add">+${summary.added}</b><b class="del">−${summary.removed}</b><span>行</span></span>`}
       </div>
-      <div class="pending-diff">
-        <div class="pending-diff-col">
-          <h4>现在</h4>
-          <pre>${escHtml(detail.base || "（新建文件）")}</pre>
-        </div>
-        <div class="pending-diff-col">
-          <h4>应用后</h4>
-          <pre>${escHtml(detail.proposed || "")}</pre>
-        </div>
-      </div>
+      <div class="pending-diff">${renderDiffRows(lines)}</div>
       <div class="pending-actions">
         <button type="button" id="pending-apply" ${busy ? "disabled" : ""}>应用</button>
         <button type="button" id="pending-apply-all" class="secondary" ${busy || items.length === 0 ? "disabled" : ""}>全部应用（${items.length}）</button>

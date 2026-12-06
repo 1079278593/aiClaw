@@ -76,7 +76,13 @@ describe("desktop document homepage", () => {
     expect(main).toContain("pending.bind()");
     expect(css).toContain(".reflections-chat-entry");
     expect(css).toContain(".reflections-chat-badge");
-    expect(css).toContain(".pending-diff-col pre");
+    // 改动对比是单栏逐行：行级增删着色，不是「现在 / 应用后」两篇文章并排。
+    expect(css).toContain(".pending-diff-line.add");
+    expect(css).toContain(".pending-diff-line.del");
+    expect(css).toContain("--diff-add-bg");
+    expect(css).not.toContain(".pending-diff-col pre");
+    expect(features.pending).toContain("renderDiffRows");
+    expect(features.pending).not.toContain("应用后");
     // 批量应用入口与逐条结果（§12.2）：冲突必须能被用户看见。
     expect(features.pending).toContain("apply-all");
     expect(features.pending).toContain("pending-apply-all");

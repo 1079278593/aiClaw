@@ -13,7 +13,9 @@ import 'package:flutter/material.dart';
 
 import '../src/api_client.dart';
 import '../src/app_controller.dart';
+import '../src/text_diff.dart';
 import 'ai_theme.dart';
+import 'widgets/ai_diff_view.dart';
 
 /// 一次对比的结果。`null` 表示用户什么都没做就关掉了。
 enum PendingReviewOutcome { applied, dismissed }
@@ -230,91 +232,13 @@ class _PendingReviewSheetState extends State<_PendingReviewSheet> {
   }
 
   Widget _diffBody(ThemeData theme, ColorScheme scheme) {
-    // 两份都整块可滚。以前它们各自被锁在 180 高的框里，长一点就得在小框里
-    // 来回拖——读改动最不该有这种二次滚动。
-    return ListView(
+    // 单栏逐行对比，不是并排两篇文章：改动的行紧挨在一起，阅读顺序
+    // 本身就是对比顺序（见 `widgets/ai_diff_view.dart` 顶部说明）。
+    // 摘要已在顶栏显示过一次，这里不再重复。
+    final lines = diffLines(_base, _proposed);
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(AiSpace.s2, AiSpace.s2, AiSpace.s2, AiSpace.s1),
-      children: [
-        _block(
-          theme,
-          scheme,
-          label: '现在',
-          hint: '当前文件里的内容',
-          text: _base.isEmpty ? '（新建文件，当前没有内容）' : _base,
-          empty: _base.isEmpty,
-        ),
-        const SizedBox(height: AiSpace.s2),
-        _block(
-          theme,
-          scheme,
-          label: '应用后',
-          hint: '确认后写入的内容',
-          text: _proposed,
-          empty: _proposed.isEmpty,
-          accent: true,
-        ),
-      ],
-    );
-  }
-
-  Widget _block(
-    ThemeData theme,
-    ColorScheme scheme, {
-    required String label,
-    required String hint,
-    required String text,
-    required bool empty,
-    bool accent = false,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Text(
-              label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: accent ? scheme.primary : scheme.onSurface,
-              ),
-            ),
-            const SizedBox(width: AiSpace.s1),
-            Expanded(
-              child: Text(
-                hint,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AiTokens.of(context).muted,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AiSpace.half),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(AiSpace.snug),
-          decoration: BoxDecoration(
-            color: accent
-                ? scheme.primaryContainer.withValues(alpha: 0.35)
-                : scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-            borderRadius: BorderRadius.circular(AiRadius.small),
-            border: Border.all(
-              color: accent ? scheme.primary.withValues(alpha: 0.35) : scheme.outlineVariant,
-            ),
-          ),
-          child: SelectableText(
-            text,
-            style: theme.textTheme.bodySmall?.copyWith(
-              height: 1.6,
-              color: empty ? AiTokens.of(context).muted : scheme.onSurface,
-              // 改动对比是原文，等宽字体更容易逐行比对。
-              fontFamily: 'Menlo',
-            ),
-          ),
-        ),
-      ],
+      child: AiDiffView(lines: lines, summary: summarizeDiff(lines)),
     );
   }
 

@@ -153,7 +153,7 @@ ColorScheme aiColorScheme(String themeId) => switch (themeId) {
       _ => _khakiScheme,
     };
 
-({Color muted, Color success, Color successSoft, Color warning, Color warningSoft}) aiTokenColors(String themeId) => switch (themeId) {
+({Color muted, Color success, Color successSoft, Color warning, Color warningSoft, Color diffAddBg, Color diffAddLine, Color diffAddText, Color diffDelBg, Color diffDelLine, Color diffDelText}) aiTokenColors(String themeId) => switch (themeId) {
       'daylight' => _daylightTokens,
       'monochrome' => _monochromeTokens,
       _ => _khakiTokens,

@@ -145,6 +145,12 @@ const _khakiTokens = (
     successSoft: Color(0xFFDDF1E5),
     warning: Color(0xFFB8860B),
     warningSoft: Color(0xFFFDF3D8),
+    diffAddBg: Color(0xFFE7F1E4),
+    diffAddLine: Color(0xFFB9D8B4),
+    diffAddText: Color(0xFF2F5A3A),
+    diffDelBg: Color(0xFFF6E5E2),
+    diffDelLine: Color(0xFFDDB8B2),
+    diffDelText: Color(0xFF7A3B34),
 );
 
 const _daylightTokens = (
@@ -153,6 +159,12 @@ const _daylightTokens = (
     successSoft: Color(0xFFEDF8F0),
     warning: Color(0xFFC27C12),
     warningSoft: Color(0xFFFFF3D6),
+    diffAddBg: Color(0xFFEDF8F0),
+    diffAddLine: Color(0xFFB9DDC6),
+    diffAddText: Color(0xFF245C3A),
+    diffDelBg: Color(0xFFFDF0F0),
+    diffDelLine: Color(0xFFF0C4C4),
+    diffDelText: Color(0xFF8F2F2F),
 );
 
 const _monochromeTokens = (
@@ -161,6 +173,12 @@ const _monochromeTokens = (
     successSoft: Color(0xFF2D382B),
     warning: Color(0xFFC7A652),
     warningSoft: Color(0xFF453B24),
+    diffAddBg: Color(0xFF23342A),
+    diffAddLine: Color(0xFF3C5A47),
+    diffAddText: Color(0xFFB7D9C2),
+    diffDelBg: Color(0xFF38292A),
+    diffDelLine: Color(0xFF5C4143),
+    diffDelText: Color(0xFFE7B4B4),
 );
 
 ColorScheme aiColorScheme(String themeId) => switch (themeId) {
@@ -169,7 +187,7 @@ ColorScheme aiColorScheme(String themeId) => switch (themeId) {
       _ => _khakiScheme,
     };
 
-({Color muted, Color success, Color successSoft, Color warning, Color warningSoft}) aiTokenColors(String themeId) => switch (themeId) {
+({Color muted, Color success, Color successSoft, Color warning, Color warningSoft, Color diffAddBg, Color diffAddLine, Color diffAddText, Color diffDelBg, Color diffDelLine, Color diffDelText}) aiTokenColors(String themeId) => switch (themeId) {
       'daylight' => _daylightTokens,
       'monochrome' => _monochromeTokens,
       _ => _khakiTokens,
