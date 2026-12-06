@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -19,6 +20,13 @@ class VoiceRecorder {
   String? _path;
   DateTime? _startedAt;
   bool _active = false;
+  StreamSubscription<Amplitude>? _amplitude;
+
+  /// 实时音量，0～1。浮层用它在按住期间画出「音波」：
+  /// 录音本身没有任何画面变化，只有秒数往上跳，用户无法确认麦克风到底有没有收到声音。
+  ///
+  /// 用 `ValueNotifier` 而不是回调：它每 120ms 变一次，走 setState 会把整页重建。
+  final ValueNotifier<double> level = ValueNotifier<double>(0);
 
   bool get isRecording => _active;
 
@@ -35,7 +43,26 @@ class VoiceRecorder {
     );
     _startedAt = DateTime.now();
     _active = true;
+    _watchAmplitude();
     return true;
+  }
+
+  /// 订阅音量。平台不支持振幅时流为空，[level] 保持 0，浮层退回呼吸动效。
+  void _watchAmplitude() {
+    _amplitude?.cancel();
+    try {
+      _amplitude = _recorder
+          .onAmplitudeChanged(const Duration(milliseconds: 120))
+          .listen((amplitude) => level.value = normalizeVoiceLevel(amplitude.current));
+    } catch (_) {
+      // 个别平台没有这个能力：不影响录音，只是少了波形。
+    }
+  }
+
+  void _stopAmplitude() {
+    unawaited(_amplitude?.cancel());
+    _amplitude = null;
+    level.value = 0;
   }
 
   /// 录音时长。界面用它显示「0:03」，也用它在松手时判断误触。
@@ -50,6 +77,7 @@ class VoiceRecorder {
   Future<Uint8List?> stop() async {
     if (!_active) return null;
     _active = false;
+    _stopAmplitude();
     final path = _path;
     _path = null;
     _startedAt = null;
@@ -71,6 +99,7 @@ class VoiceRecorder {
   /// 取消：丢弃已录内容，不发请求。
   Future<void> cancel() async {
     _active = false;
+    _stopAmplitude();
     _startedAt = null;
     final path = _path;
     _path = null;
@@ -84,7 +113,11 @@ class VoiceRecorder {
     }
   }
 
-  Future<void> dispose() => _recorder.dispose();
+  Future<void> dispose() async {
+    _stopAmplitude();
+    level.dispose();
+    await _recorder.dispose();
+  }
 }
 
 /// 「长按某个区域开始说话」的指针判定。
@@ -247,6 +280,7 @@ class VoiceHoldOverlay extends StatelessWidget {
     required this.elapsed,
     required this.cancelling,
     required this.transcribing,
+    this.level,
   });
 
   final Duration elapsed;
@@ -258,16 +292,19 @@ class VoiceHoldOverlay extends StatelessWidget {
   /// 否则用户会觉得「松手了但什么都没发生」。
   final bool transcribing;
 
+  /// 实时音量（0～1）。为 null 时退回纯呼吸动效。
+  final ValueListenable<double>? level;
+
   @override
   Widget build(BuildContext context) {
     final tokens = AiTokens.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final seconds = elapsed.inSeconds;
     final label = transcribing
         ? '正在识别'
         : cancelling
             ? '松开取消'
             : '松开发送';
+    final tint = cancelling ? scheme.error : scheme.primary;
 
     return Positioned.fill(
       child: IgnorePointer(
@@ -287,11 +324,7 @@ class VoiceHoldOverlay extends StatelessWidget {
                   if (transcribing)
                     const TypingDots()
                   else
-                    Icon(
-                      cancelling ? Icons.close : Icons.mic,
-                      size: 32,
-                      color: cancelling ? scheme.error : scheme.primary,
-                    ),
+                    VoiceWave(color: tint, level: level),
                   const SizedBox(height: AiSpace.s1),
                   Text(
                     label,
@@ -302,7 +335,7 @@ class VoiceHoldOverlay extends StatelessWidget {
                   if (!transcribing) ...[
                     const SizedBox(height: 2),
                     Text(
-                      '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                      formatVoiceDuration(elapsed),
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -314,6 +347,77 @@ class VoiceHoldOverlay extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 按住说话时的「音波」。
+///
+/// 录音期间界面原本只有一个往上跳的秒数：用户不知道麦克风有没有收到声音、
+/// 是不是太小声，只能录完看识别结果。这里给五根竖条，高度 = 音量 + 呼吸曲线：
+/// 没声音时也在轻微起伏（说明「还活着」），一说话立刻抬起来。
+///
+/// 不需要真频谱。用固定相位错开各条，读起来就是「波形」，
+/// 而它只依赖一个 0～1 的标量，任何平台都能画。
+class VoiceWave extends StatefulWidget {
+  const VoiceWave({super.key, required this.color, this.level});
+
+  final Color color;
+  final ValueListenable<double>? level;
+
+  @override
+  State<VoiceWave> createState() => _VoiceWaveState();
+}
+
+class _VoiceWaveState extends State<VoiceWave> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 32,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final value = widget.level?.value ?? 0.0;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (var i = 0; i < 5; i += 1) ...[
+                if (i > 0) const SizedBox(width: AiSpace.half),
+                _bar(i, value),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _bar(int index, double level) {
+    // 每条相位错开，形成从左到右的流动；没声音时保留 0.12 的底噪，
+    // 一说话就整体抬高——「有反应」这件事比精确音量更重要。
+    final phase = (_controller.value + index * 0.17) % 1.0;
+    final breath = 0.5 + 0.5 * math.sin(phase * 2 * math.pi);
+    final weight = 0.35 + 0.65 * math.sin((index + 1) / 6 * math.pi);
+    final height = 6 + (32 - 6) * (0.12 * breath + level * weight).clamp(0.0, 1.0);
+    return Container(
+      width: 3,
+      height: height,
+      decoration: BoxDecoration(
+        color: widget.color.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(AiRadius.hairline),
       ),
     );
   }
@@ -531,4 +635,17 @@ Future<AsrOutcome> transcribeVoice({
 String formatVoiceDuration(Duration elapsed) {
   final seconds = elapsed.inSeconds;
   return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+}
+
+/// dBFS 音量 → 0～1 的绘制值。
+///
+/// `record` 给的是分贝（说话约 -30 ～ -10，静音 -60 以下），直接当高度用
+/// 只会剩下一条几乎为零的线。这里按 -55 ～ -8 的实用区间压缩：
+/// 抬到「能看出在说话」，压到「不顶满整个浮层」。
+double normalizeVoiceLevel(double dbfs) {
+  if (!dbfs.isFinite) return 0;
+  const floor = -55.0;
+  const ceiling = -8.0;
+  final ratio = (dbfs - floor) / (ceiling - floor);
+  return ratio.clamp(0.0, 1.0);
 }

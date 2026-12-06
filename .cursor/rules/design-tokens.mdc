@@ -1,0 +1,47 @@
+---
+description: 视觉规范（design/）必定引用——任何改颜色、字号、间距、圆角、阴影、组件长相的活儿
+alwaysApply: true
+---
+
+# 视觉规范必定引用
+
+**动手改界面之前，先读 `design/README.md`，再读与这次改动相关的那一篇。**
+不是「可以参考」，是前置条件：没读过就写，几乎一定是在页面里硬编码。
+
+| 改什么 | 必读 |
+| --- | --- |
+| 新页面、新组件、第一次动某个界面的长相 | `design/01-foundations.md`（起步配方） |
+| 任何颜色 / 字号 / 间距 / 圆角 / 阴影的值 | `design/02-tokens.md`（角色槽位表） |
+| 按钮、输入框、卡片、列表、弹窗、对话气泡 | `design/03-components.md` |
+| 空状态、加载、错误、动效 | `design/04-patterns.md` |
+
+## 单一来源是 `design/tokens.json`
+
+颜色（三套主题：`khaki` / `daylight` / `monochrome`）、字号阶梯、间距四档、
+圆角四档、阴影全部写在 `design/tokens.json`，由脚本分发到两端：
+
+- Web：`server/src/server/public/styles/tokens.css`、`product.css`（CSS 变量）
+- App：`mobile/lib/ui/ai_theme_colors.g.dart`（`AiRadius` / `AiSpace` / `AiFont`）
+
+这两处**是生成物，不要手改**。改值只改 `design/tokens.json`，然后跑：
+
+```bash
+node design/generate-tokens.mjs     # 或双击 design/生成设计令牌.command
+```
+
+## 三条硬规则
+
+1. **不写裸值。** 页面里出现 `#efefef`、`fontSize: 17`、`EdgeInsets.all(13)`、
+   `borderRadius: 10` 就是错的：换成对应的角色（`scheme.surface` / `AiFont.lead` /
+   `AiSpace.snug` / `AiRadius.button`）。Web 侧同理用 `var(--...)`。
+2. **同一角色两端同值。** 改一处就要两端都改到——只改 Web 或只改 App 会让
+   「同一屏里两种视觉语言」再出现一次。
+3. **新增规范先改文档。** 规范没覆盖到的，先在 `design/` 里写具体数值与用途，
+   再落代码；不要只写在代码注释里。
+
+## 有守卫测试，别靠「看着差不多」
+
+- Web：`server/src/server/public/web-tokens.test.ts`（三主题一致、变量必须被定义、对比度）
+- App：`mobile/test/card_row_spec_test.dart`、`mobile/test/design_system_test.dart`
+
+能写成断言的统一，就补一条断言，不要靠肉眼复核。

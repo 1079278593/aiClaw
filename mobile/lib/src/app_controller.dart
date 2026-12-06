@@ -392,6 +392,37 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   /// 「待应用」角标数字，进心得首页与一轮对话结束后刷新。
   int pendingBadge = 0;
 
+  /// 应用一条待应用提案。
+  ///
+  /// 返回 null 表示成功；否则返回一句能直接展示的话。放在 controller 里而不是
+  /// 气泡组件里：应用完后要刷新角标，而角标属于控制器状态；两个入口
+  /// （气泡里的「应用」与「待应用」列表）必须走同一条路径，否则成功一边
+  /// 刷新、失败一边静默，界面立刻对不上。
+  Future<String?> applyPending(String id) async {
+    try {
+      final payload = await api.sendJson(
+        'POST',
+        apiUri(baseUrl, '/api/pending/$id/apply'),
+        token: token,
+        body: const {},
+      );
+      final status = '${payload['status'] ?? ''}';
+      if (payload['ok'] == false && status == 'stale') {
+        return '原文已被改动或移动，提案已失效。';
+      }
+      if (payload['ok'] == false && payload['error'] == 'conflict') {
+        return '原文在这期间被改动过，提案已失效。';
+      }
+      final indexSynced = payload['indexSynced'];
+      return indexSynced == false ? '已应用，但索引暂未更新，下次会自动修复。' : null;
+    } on ApiException catch (error) {
+      if (error.unauthorized) return null;
+      return error.statusCode == 409 ? '原文在这期间被改动过，提案已失效。' : error.message;
+    } finally {
+      unawaited(refreshPendingBadge().catchError((_) {}));
+    }
+  }
+
   /// 打开心得对话：读 `app_state.reflectionsSessionId`，
   /// 会话不存在就新建一个并回写。返回可用的会话 id。
   Future<String?> openReflectionsSession() => _guard(_openReflectionsSession());

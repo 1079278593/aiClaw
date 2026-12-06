@@ -979,7 +979,7 @@ body.reflections-panel #doc-preview-content {
 
 .people-profile-head h2 {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--font-title);
 }
 
 .people-profile-nick {
@@ -1134,7 +1134,7 @@ body.reflections-panel #doc-preview-content {
   border-radius: var(--radius-lg);
   background: var(--surface-2, #f3f0e8);
   cursor: pointer;
-  font-size: var(--font-headline);
+  font-size: var(--font-iconLarge);
   color: var(--muted);
 }
 
@@ -1776,7 +1776,7 @@ body.reflections-panel #doc-preview-content {
   min-width: 0;
 }
 .note-audio-title {
-  font-size: var(--font-lead);
+  font-size: var(--font-title);
   font-weight: 650;
 }
 .note-audio-time,

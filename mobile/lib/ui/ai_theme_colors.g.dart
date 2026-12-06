@@ -31,7 +31,9 @@ abstract final class AiFont {
   static const md = 14.0;
   static const base = 15.0;
   static const lg = 16.0;
+  static const icon = 16.0;
   static const lead = 17.0;
+  static const iconLarge = 22.0;
   static const title = 18.0;
   static const xl = 20.0;
   static const headline = 22.0;

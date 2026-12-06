@@ -50,6 +50,27 @@ void main() {
     });
   });
 
+  group('音量归一化', () {
+    test('静音压到 0', () {
+      expect(normalizeVoiceLevel(-60), 0);
+    });
+
+    test('正常说话落在中间偏上，不顶满', () {
+      final level = normalizeVoiceLevel(-30);
+      expect(level, greaterThan(0.4));
+      expect(level, lessThan(0.9));
+    });
+
+    test('很响也封顶在 1', () {
+      expect(normalizeVoiceLevel(0), 1);
+    });
+
+    test('非法值当静音', () {
+      expect(normalizeVoiceLevel(double.nan), 0);
+      expect(normalizeVoiceLevel(double.negativeInfinity), 0);
+    });
+  });
+
   group('isVoiceTooShort', () {
     test('低于 300ms 视为误触', () {
       expect(isVoiceTooShort(const Duration(milliseconds: 120)), true);
@@ -136,6 +157,48 @@ void main() {
     );
     expect(find.text('松开发送'), findsOneWidget);
     expect(find.text('0:03'), findsOneWidget);
+    // 录音时显示音波而不是一个静态话筒图标：用户要能看出「人在说话」。
+    expect(find.byType(VoiceWave), findsOneWidget);
+  });
+
+  testWidgets('音波随音量变高，静音时也有呼吸', (tester) async {
+    final level = ValueNotifier<double>(0);
+    addTearDown(level.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: Center(child: VoiceWave(color: const Color(0xFF000000), level: level))),
+      ),
+    );
+
+    /// 当前画出来的最高一根。
+    double tallest() {
+      final bars = find.descendant(
+        of: find.byType(VoiceWave),
+        matching: find.byType(Container),
+      );
+      var value = 0.0;
+      for (final element in bars.evaluate()) {
+        final box = element.renderObject as RenderBox?;
+        if (box == null || !box.hasSize) continue;
+        if (box.size.width > 4) continue;
+        if (box.size.height > value) value = box.size.height;
+      }
+      return value;
+    }
+
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    final quiet = tallest();
+    // 静音不该是一条零高的线：保留一点呼吸，才看得出「还在录」。
+    expect(quiet, greaterThan(0));
+
+    level.value = 1;
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(tallest(), greaterThan(quiet),
+        reason: '收到声音时波形要明显抬起来');
+    // 盒子是 32，任何一根都不该把它撑破。
+    expect(tester.getSize(find.byType(VoiceWave)).height, 32);
   });
 
   testWidgets('浮层在上滑取消区时改文案', (tester) async {

@@ -1680,6 +1680,7 @@ class _PersonPageState extends State<PersonPage>
               elapsed: _voice.elapsed,
               cancelling: false,
               transcribing: _transcribing,
+              level: _voice.level,
             ),
         ],
       ),

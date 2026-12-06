@@ -38,6 +38,7 @@ class ReflectionPage extends StatefulWidget {
 class _ReflectionPageState extends State<ReflectionPage> {
   final _title = TextEditingController();
   final _body = TextEditingController();
+  final _titleFocus = FocusNode();
   final _bodyFocus = FocusNode();
   final _recorder = AudioRecorder();
   final _player = AudioPlayer();
@@ -76,6 +77,8 @@ class _ReflectionPageState extends State<ReflectionPage> {
     _path = widget.path ?? '';
     _title.addListener(_onEdited);
     _body.addListener(_onEdited);
+    _titleFocus.addListener(_onFocusChanged);
+    _bodyFocus.addListener(_onFocusChanged);
     _playerSub = _player.playerStateStream.listen((_) {
       if (mounted) setState(() {});
     });
@@ -91,6 +94,8 @@ class _ReflectionPageState extends State<ReflectionPage> {
     _playerSub?.cancel();
     _title.removeListener(_onEdited);
     _body.removeListener(_onEdited);
+    _titleFocus.removeListener(_onFocusChanged);
+    _bodyFocus.removeListener(_onFocusChanged);
     for (final controller in _pieceControllers) {
       controller.dispose();
     }
@@ -98,8 +103,32 @@ class _ReflectionPageState extends State<ReflectionPage> {
     unawaited(_player.dispose());
     _title.dispose();
     _body.dispose();
+    _titleFocus.dispose();
     _bodyFocus.dispose();
     super.dispose();
+  }
+
+  /// 正文里还有没有光标。用它决定顶栏显示「完成」还是「拿去问」。
+  var _editing = false;
+
+  void _onFocusChanged() {
+    final editing = _titleFocus.hasFocus || _bodyFocus.hasFocus;
+    if (editing == _editing) return;
+    if (mounted) setState(() => _editing = editing);
+  }
+
+  /// 收起键盘，把整页还给正文。
+  ///
+  /// 以前这个页面只能靠「点右上角返回 / 离开页面」来收键盘，因为在页面里
+  /// 长按、滑动、点空白都不会丢焦点：正文不是居中的单行输入框，
+  /// 用户想读完一段就得先离开。这里补三条主流做法里最不占地方的那些
+  /// （见 `mobile/docs/client_surfaces.md`）：
+  /// 1. 滚动正文时收键盘（`NotificationListener`）；
+  /// 2. 点正文之外的留白（`onTapOutside`）；
+  /// 3. 键盘上方那个「完成」（`TextInputAction.done`）。
+  void _dismissKeyboard() {
+    _titleFocus.unfocus();
+    _bodyFocus.unfocus();
   }
 
   void _onEdited() {
@@ -729,50 +758,89 @@ class _ReflectionPageState extends State<ReflectionPage> {
                   ),
                 ),
               ),
-            IconButton(
-              onPressed: _uploadingMedia ? null : _pickImage,
-              tooltip: '插入图片',
-              icon: const Icon(Icons.image_outlined),
-            ),
-            IconButton(
-              onPressed: _uploadingMedia ? null : _toggleRecord,
-              tooltip: _recording ? '结束录音' : '录音',
-              icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.mic_none),
-              color: _recording ? Theme.of(context).colorScheme.error : null,
-            ),
-            IconButton(
-              onPressed: _ask,
-              tooltip: '拿去问',
-              icon: const Icon(Icons.chat_bubble_outline),
-            ),
+            // 正在打字时顶栏只留「完成」：这一屏的下一步是「把键盘收起来把正文
+            // 读完」，而不是插图/录音/拿去问。编辑时再多几个图标，
+            // 手指在输入行上，反而点不到、也读不清。
+            if (_editing)
+              Padding(
+                padding: const EdgeInsets.only(right: AiSpace.s1),
+                child: TextButton(
+                  onPressed: _dismissKeyboard,
+                  child: const Text('完成'),
+                ),
+              )
+            else ...[
+              IconButton(
+                onPressed: _uploadingMedia ? null : _pickImage,
+                tooltip: '插入图片',
+                icon: const Icon(Icons.image_outlined),
+              ),
+              IconButton(
+                onPressed: _uploadingMedia ? null : _toggleRecord,
+                tooltip: _recording ? '结束录音' : '录音',
+                icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.mic_none),
+                color: _recording ? Theme.of(context).colorScheme.error : null,
+              ),
+              IconButton(
+                onPressed: _ask,
+                tooltip: '拿去问',
+                icon: const Icon(Icons.chat_bubble_outline),
+              ),
+            ],
           ],
         ),
         body: _loading
             ? const AiLoading()
             : _error != null
                 ? AiErrorState(message: _error!, onRetry: _load)
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(AiSpace.s2 + AiSpace.half, AiSpace.s1, AiSpace.s2 + AiSpace.half, AiSpace.s4),
-                    children: [
-                      TextField(
-                        controller: _title,
-                        style: titleStyle,
-                        decoration: aiBorderlessInput(hintText: '标题'),
-                        textInputAction: TextInputAction.next,
-                        onSubmitted: (_) => _bodyFocus.requestFocus(),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      ..._bodyPieces(bodyStyle),
-                      // 录完才识别，所以这里显示的是「正在识别」而不是实时草稿。
-                      if (_transcribing)
-                        const Padding(
-                          padding: EdgeInsets.only(top: AiSpace.s1),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: TranscribingPlaceholder(label: '正在识别这段录音'),
-                          ),
+                : NotificationListener<ScrollNotification>(
+                    // 滚动就是在读，不是在写：一滑就收键盘（主流阅读类 App 的做法）。
+                    // 只认纵向、只认自己的列表，避免正文里横向滚动的图片行误触发。
+                    onNotification: (notification) {
+                      if (notification.depth != 0) return false;
+                      if (notification.metrics.axis != Axis.vertical) return false;
+                      if (notification is ScrollUpdateNotification ||
+                          notification is ScrollStartNotification) {
+                        if (FocusManager.instance.primaryFocus != null) {
+                          _dismissKeyboard();
+                        }
+                      }
+                      return false;
+                    },
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(
+                          AiSpace.s2 + AiSpace.half, AiSpace.s1, AiSpace.s2 + AiSpace.half, AiSpace.s4),
+                      children: [
+                        TextField(
+                          controller: _title,
+                          focusNode: _titleFocus,
+                          style: titleStyle,
+                          decoration: aiBorderlessInput(hintText: '标题'),
+                          textInputAction: TextInputAction.next,
+                          // 点输入框以外的地方收键盘。
+                          onTapOutside: (_) => _dismissKeyboard(),
+                          onSubmitted: (_) => _bodyFocus.requestFocus(),
+                          onChanged: (_) => setState(() {}),
                         ),
-                    ],
+                        ..._bodyPieces(bodyStyle),
+                        // 录完才识别，所以这里显示的是「正在识别」而不是实时草稿。
+                        if (_transcribing)
+                          const Padding(
+                            padding: EdgeInsets.only(top: AiSpace.s1),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: TranscribingPlaceholder(label: '正在识别这段录音'),
+                            ),
+                          ),
+                        // 正文底部留一块空白可点区：页面比一屏长时，最后一段后面
+                        // 没有落脚点，用户想收键盘只能滚到顶栏去点「完成」。
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _dismissKeyboard,
+                          child: const SizedBox(height: 120, width: double.infinity),
+                        ),
+                      ],
+                    ),
                   ),
       ),
     );
@@ -798,6 +866,13 @@ class _ReflectionPageState extends State<ReflectionPage> {
           keyboardType: TextInputType.multiline,
           maxLines: null,
           minLines: textIndex == 1 && _pieces.length == 1 ? 12 : 1,
+          // 正文最后一段用「完成」而不是回车换行：键盘上必须有一个能收键盘的键，
+          // 否则只能靠去顶栏点，或者离开页面。中间段回车仍然是换行。
+          textInputAction: textIndex == _pieceControllers.length
+              ? TextInputAction.done
+              : TextInputAction.newline,
+          onSubmitted: (_) => _dismissKeyboard(),
+          onTapOutside: (_) => _dismissKeyboard(),
         ));
       } else if (piece.kind == 'audio') {
         children.add(_audioCard(piece));

@@ -79,7 +79,7 @@ const metrics = [
   `  --text-xs: var(--font-xs);`,
   `  --text-sm: var(--font-sm);`,
   `  --text-base: var(--font-base);`,
-  `  --text-lg: var(--font-lead);`,
+  `  --text-lg: var(--font-lg);`,
   `  --text-xl: var(--font-xl);`,
   `  --text-2xl: var(--font-display);`,
 ].join("\n");

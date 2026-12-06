@@ -11,6 +11,7 @@ import '../src/app_controller.dart';
 import '../src/chat_models.dart';
 import '../src/session_machine.dart';
 import 'ai_theme.dart';
+import 'chat_cell.dart';
 import 'experts_sheet.dart';
 import 'voice_input.dart';
 import 'widgets/ai_states.dart';
@@ -471,12 +472,22 @@ class _ChatPageState extends State<ChatPage> {
                                       AiSpace.s1,
                                     ),
                                     itemCount: runtime.messages.length,
-                                    itemBuilder: (context, index) => _MessageTile(
-                                      controller: widget.controller,
-                                      message: runtime.messages[index],
-                                      onRestart: () =>
-                                          _truncate(runtime.messages[index]),
-                                    ),
+                                    itemBuilder: (context, index) {
+                                      final message = runtime.messages[index];
+                                      return _MessageTile(
+                                        controller: widget.controller,
+                                        message: message,
+                                        // 只有最后一条助手气泡、整轮还在生成、
+                                        // 且它一个字都还没吐出来时才算「等待第一段」。
+                                        waiting: streaming &&
+                                            index == runtime.messages.length - 1 &&
+                                            message.role == 'assistant' &&
+                                            message.text.isEmpty &&
+                                            message.reasoning.isEmpty &&
+                                            message.tools.isEmpty,
+                                        onRestart: () => _truncate(message),
+                                      );
+                                    },
                                   ),
                           ),
                         ),
@@ -683,6 +694,7 @@ class _ChatPageState extends State<ChatPage> {
                   elapsed: _voiceElapsed,
                   cancelling: _voiceCancelling,
                   transcribing: _voiceTranscribing,
+                  level: _voice.level,
                 ),
             ],
           ),
@@ -1610,10 +1622,17 @@ class _MessageTile extends StatelessWidget {
     required this.controller,
     required this.message,
     required this.onRestart,
+    this.waiting = false,
   });
   final AppController controller;
   final DisplayMessage message;
   final VoidCallback onRestart;
+
+  /// 这一轮正在等第一段内容回来（`chatStart` 之后、第一个 chunk 之前）。
+  ///
+  /// 这条助手气泡此时是空的，而「空气泡不画」的规则会把它整条藏掉，
+  /// 屏幕上就是「我发完话，然后什么都没有」——那几秒里看不出在生成。
+  final bool waiting;
 
   @override
   Widget build(BuildContext context) {
@@ -1632,116 +1651,162 @@ class _MessageTile extends StatelessWidget {
     // 列表间距由外层 `separatorBuilder` 之外的气泡 `margin` 承担也没关系。
     final hasReasoning = showProcess && message.reasoning.isNotEmpty;
     final hasTools = showProcess && message.tools.isNotEmpty;
-    // 语音占位气泡正文是空的（还在识别），不能因为「没内容」被丢掉。
+    // 语音占位气泡正文是空的（还在识别），不能因为「没内容」被丢掉；
+    // 正在等第一段内容的助手气泡同理——它就是「正在生成」的唯一落点。
     if (message.text.isEmpty &&
         !hasReasoning &&
         !hasTools &&
         message.images.isEmpty &&
         !message.transcribing &&
-        message.transcribeError == null) {
+        message.transcribeError == null &&
+        !waiting) {
       return const SizedBox.shrink();
     }
 
-    // 两种气泡用同一个圆角 14，并把靠说话人那一侧的角收小到 4：
-    // 这是聊天界面里唯一需要「朝向」的地方，靠角而不是靠颜色区分归属。
-    final radius = BorderRadius.only(
-      topLeft: const Radius.circular(AiRadius.card),
-      topRight: const Radius.circular(AiRadius.card),
-      bottomLeft: Radius.circular(mine ? AiRadius.card : AiRadius.small),
-      bottomRight: Radius.circular(mine ? AiRadius.small : AiRadius.card),
-    );
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onLongPress:
-            mine && !message.id.startsWith('local-') && message.id.isNotEmpty
-            ? onRestart
-            : null,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: AiSpace.s1),
-          padding: const EdgeInsets.fromLTRB(AiSpace.snug, AiSpace.s1, AiSpace.snug, AiSpace.s1),
-          constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width * 0.86,
-          ),
-          decoration: BoxDecoration(
-            // 自己：浅主色；对方：卡片白。两者和页面底色都拉开一档。
-            color: mine ? scheme.primaryContainer : scheme.surfaceContainerLow,
-            borderRadius: radius,
-            border: mine ? null : Border.all(color: scheme.outlineVariant),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (showProcess && message.reasoning.isNotEmpty) ...[
-                _ProcessLabel('推理'),
-                const SizedBox(height: 2),
+    // 气泡外壳（圆角、内边距、最大宽度、朝向）统一在 `AiChatCell` 里，
+    // 三个页面共用一份；这里只决定「里面放什么」和「有没有动作」。
+    final actions = <Widget>[];
+    if (!mine) {
+      for (final ref in proposalsInMessage(message)) {
+        actions.add(PendingApplyButton(controller: controller, ref: ref));
+      }
+    }
+    return AiChatCell.frame(
+      context: context,
+      mine: mine,
+      onLongPress: mine && !message.id.startsWith('local-') && message.id.isNotEmpty
+          ? onRestart
+          : null,
+      trailing: actions.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: actions,
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showProcess && message.reasoning.isNotEmpty) ...[
+            _ProcessLabel('推理'),
+            const SizedBox(height: 2),
+            Text(
+              message.reasoning,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: muted,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: AiSpace.s1),
+          ],
+          if (showProcess)
+            for (final tool in message.tools) ...[
+              _ProcessLabel(tool.name),
+              const SizedBox(height: 2),
+              Text(
+                tool.arguments,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: muted,
+                  fontFamily: 'monospace',
+                  height: 1.4,
+                ),
+              ),
+              if (tool.result != null)
                 Text(
-                  message.reasoning,
+                  tool.result!,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: muted,
-                    height: 1.5,
+                    color: tool.isError ? scheme.error : muted,
+                    fontFamily: 'monospace',
+                    height: 1.4,
                   ),
                 ),
-                const SizedBox(height: AiSpace.s1),
-              ],
-              if (showProcess)
-                for (final tool in message.tools) ...[
-                  _ProcessLabel(tool.name),
-                  const SizedBox(height: 2),
-                  Text(
-                    tool.arguments,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: muted,
-                      fontFamily: 'monospace',
-                      height: 1.4,
-                    ),
-                  ),
-                  if (tool.result != null)
-                    Text(
-                      tool.result!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tool.isError ? scheme.error : muted,
-                        fontFamily: 'monospace',
-                        height: 1.4,
-                      ),
-                    ),
-                  const SizedBox(height: AiSpace.s1),
-                ],
-              for (final image in message.images)
-                _ChatImage(controller: controller, image: image),
-              if (message.transcribing)
-                const TranscribingPlaceholder()
-              else if (message.transcribeError != null)
-                TranscribeFailure(
-                  message: message.transcribeError!,
-                  onRetry: message.transcribeClipId == null
-                      ? null
-                      : () => controller.retryVoiceMessage(
-                          sessionId: controller.machine.currentSessionId ?? '',
-                          message: message,
-                        ),
-                  onDiscard: () => controller.discardVoiceMessage(
-                    sessionId: controller.machine.currentSessionId ?? '',
-                    message: message,
-                  ),
-                )
-              else if (message.text.isNotEmpty)
-                mine
-                    ? Text(
-                        message.text,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          height: 1.55,
-                        ),
-                      )
-                    : MarkdownBody(
-                        data: message.text,
-                        selectable: true,
-                        styleSheet: _markdownStyle(theme),
-                      ),
+              const SizedBox(height: AiSpace.s1),
             ],
-          ),
-        ),
+          for (final image in message.images)
+            _ChatImage(controller: controller, image: image),
+          if (message.transcribing)
+            const TranscribingPlaceholder()
+          else if (message.transcribeError != null)
+            TranscribeFailure(
+              message: message.transcribeError!,
+              onRetry: message.transcribeClipId == null
+                  ? null
+                  : () => controller.retryVoiceMessage(
+                      sessionId: controller.machine.currentSessionId ?? '',
+                      message: message,
+                    ),
+              onDiscard: () => controller.discardVoiceMessage(
+                sessionId: controller.machine.currentSessionId ?? '',
+                message: message,
+              ),
+            )
+          else if (message.text.isNotEmpty)
+            mine
+                ? Text(
+                    message.text,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      height: AiChatCell.textHeight,
+                    ),
+                  )
+                : MarkdownBody(
+                    data: message.text,
+                    selectable: true,
+                    styleSheet: _markdownStyle(theme),
+                  )
+          // 还没吐出第一个字：先给一条和正文同位置的「正在生成」，
+          // 有推理/工具过程时它排在它们下面，读起来就是「想完了，正在写」。
+          else if (waiting)
+            const TranscribingPlaceholder(label: '正在生成'),
+        ],
       ),
+    );
+  }
+}
+
+/// 一条回答里的「应用」按钮：点了就地把这条提案写进知识区。
+///
+/// 入口从右上角的「⋯」搬到气泡里，是因为「应用」是**这一轮回答**的收尾动作，
+/// 不是整页的导航。放在气泡里还顺带说明它属于哪一条，打量删改时不必回头翻列表。
+class PendingApplyButton extends StatefulWidget {
+  const PendingApplyButton({
+    super.key,
+    required this.controller,
+    required this.ref,
+  });
+
+  final AppController controller;
+  final PendingRef ref;
+
+  @override
+  State<PendingApplyButton> createState() => _PendingApplyButtonState();
+}
+
+class _PendingApplyButtonState extends State<PendingApplyButton> {
+  var _busy = false;
+  var _done = false;
+
+  Future<void> _apply() async {
+    if (_busy || _done) return;
+    setState(() => _busy = true);
+    final error = await widget.controller.applyPending(widget.ref.id);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _done = error == null;
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+      content: Text(error ?? '已应用：${widget.ref.label} ${widget.ref.target}'),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AiChatCell.action(
+      context: context,
+      label: _done ? '已应用' : '应用',
+      busy: _busy,
+      onPressed: _done ? null : _apply,
+      note: '${widget.ref.label} · ${widget.ref.target}',
     );
   }
 }

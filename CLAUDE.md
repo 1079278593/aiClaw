@@ -37,10 +37,25 @@
 - 多端鉴权 / CORS / WS 凭证：`server/docs/multi_client.md`
 - 移动端连接、界面与会话运行时：`mobile/docs/client_surfaces.md`、`mobile/docs/session_runtime.md`
 
-## 视觉设计
-- 视觉规范：`design/`，从 [design/README.md](design/README.md) 看索引
-  - [01 基础设计知识](design/01-foundations.md)：颜色、字体、间距、起步配方
-  - [02 Token 三层](design/02-tokens.md)：角色槽位表、双端策略、Android 取舍、现状 bug
-  - [03 组件](design/03-components.md)：按钮、输入、卡片、列表、弹窗
-  - [04 跨页面模式](design/04-patterns.md)：空状态、加载、错误、动效
-- 颜色值落点：Web 端 `server/src/server/public/styles/tokens.css`，移动端 `mobile/lib/ui/ai_theme.dart`
+## 视觉设计（改界面之前必读，不是「可参考」）
+**任何改颜色、字号、间距、圆角、阴影、组件长相的活儿，先读 `design/` 再动手。**
+没读过就写，几乎一定是在页面里硬编码。改哪一块就读哪一篇：
+
+- 索引：[design/README.md](design/README.md)
+- [01 基础设计知识](design/01-foundations.md)：颜色、字体、间距、起步配方。**新页面 / 新组件先读这篇。**
+- [02 Token 三层](design/02-tokens.md)：角色槽位表、双端策略、Android 取舍
+- [03 组件](design/03-components.md)：按钮、输入、卡片、列表、弹窗、对话气泡
+- [04 跨页面模式](design/04-patterns.md)：空状态、加载、错误、动效
+
+**单一来源 `design/tokens.json`**：三套主题（`khaki` / `daylight` / `monochrome`）的颜色、
+字号阶梯、间距四档、圆角四档、阴影全在这里，脚本分发到 Web 的 `tokens.css` / `product.css`
+和 App 的 `mobile/lib/ui/ai_theme_colors.g.dart`（`AiRadius` / `AiSpace` / `AiFont`）。
+
+- 那两个落点是**生成物，不要手改**；改值只改 `design/tokens.json`，然后
+  `node design/generate-tokens.mjs`（或双击 `design/生成设计令牌.command`）。
+- **不写裸值**：页面里出现 `#efefef`、`fontSize: 17`、`EdgeInsets.all(13)`、`borderRadius: 10`
+  就是错的，换成角色（`scheme.surface` / `AiFont.lead` / `AiSpace.snug` / `AiRadius.button`，
+  Web 用 `var(--...)`）。
+- 同一角色两端同值：改一处就要 Web 与 App 都改到，不要只改一端。
+- 守卫测试：Web `server/src/server/public/web-tokens.test.ts`，App `mobile/test/card_row_spec_test.dart`、
+  `mobile/test/design_system_test.dart`。能写成断言的统一，就补一条断言，别靠肉眼复核。

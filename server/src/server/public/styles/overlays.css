@@ -21,7 +21,7 @@
     #usage-panel-header strong,
     #knowledge-panel-header strong,
     #compact-panel-header strong {
-      font-size: var(--font-lg);
+      font-size: var(--font-title);
       font-weight: 700;
       color: var(--text2);
     }

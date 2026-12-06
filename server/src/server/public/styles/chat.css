@@ -16,7 +16,7 @@
       width: 30px;
       height: 30px;
       cursor: pointer;
-      font-size: var(--font-lg);
+      font-size: var(--font-icon);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -149,7 +149,7 @@
 
     .details-caret {
       color: var(--muted);
-      font-size: var(--font-title);
+      font-size: var(--font-icon);
       line-height: 1;
       margin-left: 2px;
       transition: transform 0.15s, color 0.15s;
@@ -340,7 +340,7 @@
 
     #file-picker-popover-header strong,
     #command-picker-popover-header strong {
-      font-size: var(--font-lg);
+      font-size: var(--font-title);
       font-weight: 700;
       color: var(--text2);
     }
