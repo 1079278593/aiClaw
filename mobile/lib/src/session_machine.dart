@@ -115,6 +115,27 @@ class SessionMachine {
     _emit();
   }
 
+  /// 重新生成：本地先截掉这条回答及之后的内容，再把「正在生成」摆好，最后发。
+  ///
+  /// 本地先裁的理由和 `beginTurn` 一样：服务端要先把截断和重跑都做完才会推流，
+  /// 中间那段时间如果还挂着旧回答，用户按了「重新生成」却看见老内容不动，
+  /// 会以为没生效。这里立刻让它消失，空位由新的占位气泡接手。
+  ///
+  /// 截断点取「这条 assistant 之前」：它前面那条 user 提问要留着，
+  /// 服务端会拿它再问一次，不新增一条一样的提问。
+  bool regenerate(String sessionId, String messageId, Map<String, Object?> payload) {
+    final runtime = runtimeOf(sessionId);
+    if (runtime.isBusy) return false;
+    final index = runtime.messages.indexWhere((message) => message.id == messageId);
+    if (index < 0) return false;
+    if (runtime.messages[index].role != 'assistant') return false;
+    runtime.messages.removeRange(index, runtime.messages.length);
+    beginTurn(sessionId);
+    _send(payload);
+    _emit();
+    return true;
+  }
+
   /// 人在候选条上点了一个人（plan_people_links §7）。
   ///
   /// 只清本地状态：下一轮发送时带上 [selectedFocusPersonId]，由服务端写进会话。

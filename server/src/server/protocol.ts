@@ -36,6 +36,22 @@ export type ClientMessage =
     }
   | { type: "toolPermissionResponse"; requestId: string; allowed: boolean }
   | { type: "setWritePermission"; enabled: boolean }
+  /**
+   * 重新生成某一条回答。
+   *
+   * 语义是「把这条回答连同它后面的内容删掉，用同一条提问再问一次」：
+   * 用户消息原样保留（不再写一遍原文，也不新增一条气泡），所以和「重发」
+   * 是两件事——重发会产生两条一样的提问。
+   */
+  | {
+      type: "regenerateMessage";
+      sessionId: string;
+      /** 要重做的那条 assistant 消息 id。 */
+      messageId: string;
+      provider: ProviderName;
+      model: string;
+      thinkingEffort?: string;
+    }
   | { type: "cancelChat"; sessionId: string };
 
 export type UsageSummary = NormalizedUsage & {

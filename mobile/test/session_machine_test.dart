@@ -276,6 +276,74 @@ void main() {
     );
   });
 
+  group('重新生成', () {
+    /// 一个已经聊过一轮的会话：提问 1 + 回答 1 + 提问 2 + 回答 2。
+    SessionMachine answered() {
+      final machine = SessionMachine();
+      machine.selectSession('A');
+      machine.onServerMessage(loaded(machine.sessionLoadRequestId!, 'A', [
+        {'id': 'u1', 'role': 'user', 'content': '第一问'},
+        {'id': 'a1', 'role': 'assistant', 'content': '第一答'},
+        {'id': 'u2', 'role': 'user', 'content': '第二问'},
+        {'id': 'a2', 'role': 'assistant', 'content': '第二答'},
+      ]));
+      return machine;
+    }
+
+    test('本地立刻裁掉这条回答，并摆好新的「正在生成」', () {
+      final machine = answered();
+      expect(machine.current!.messages.map((message) => message.id), ['u1', 'a1', 'u2', 'a2']);
+
+      final ok = machine.regenerate('A', 'a2', {'type': 'regenerateMessage'});
+      expect(ok, isTrue);
+
+      // u2 留着（服务端拿它再问一次），a2 已经不在，尾部换成占位气泡。
+      final ids = machine.current!.messages.map((message) => message.id).toList();
+      expect(ids.take(3), ['u1', 'a1', 'u2']);
+      expect(ids.last, startsWith('local-reply-'));
+      expect(machine.current!.isBusy, isTrue);
+      // 载荷原样发出去，客户端不重发提问内容。
+      expect(machine.outbound.last['type'], 'regenerateMessage');
+      expect(machine.outbound.last.containsKey('content'), isFalse);
+    });
+
+    test('生成中不允许重新生成', () {
+      final machine = answered();
+      // 先让这一轮真的开跑（`chatStart` 会认领那条占位，运行时进入 streaming）。
+      machine.beginTurn('A');
+      machine.onServerMessage({
+        'type': 'chatStart',
+        'sessionId': 'A',
+        'runId': 'r9',
+        'sequence': 1,
+      });
+      expect(machine.current!.isBusy, isTrue);
+      final before = machine.current!.messages.map((message) => message.id).toList();
+      expect(machine.regenerate('A', 'a2', {'type': 'regenerateMessage'}), isFalse);
+      // 一条都不能少：被拒绝时不该已经吃掉内容。
+      expect(machine.current!.messages.map((message) => message.id), before);
+    });
+
+    test('从这条回答起往后全部丢掉（含它自己）', () {
+      final machine = answered();
+      // 对中间那条也能用，但界面只给最后一条挂按钮——这里的语义是
+      // 「删掉这条和它之后」，否则重跑会留下半截对话。
+      expect(machine.regenerate('A', 'a1', {'type': 'regenerateMessage'}), isTrue);
+      final ids = machine.current!.messages.map((message) => message.id).toList();
+      expect(ids.first, 'u1');
+      expect(ids, isNot(contains('a1')));
+      expect(ids, isNot(contains('u2')));
+      expect(ids, isNot(contains('a2')));
+      expect(ids.last, startsWith('local-reply-'));
+    });
+
+    test('对用户消息点重新生成会被拒，什么都不动', () {
+      final machine = answered();
+      expect(machine.regenerate('A', 'u2', {'type': 'regenerateMessage'}), isFalse);
+      expect(machine.current!.messages.map((message) => message.id), ['u1', 'a1', 'u2', 'a2']);
+    });
+  });
+
   group('这句话提到的人（阶段 2）', () {
     Map<String, Object?> mentionChoice(String sessionId, String runId, int sequence) => {
       'type': 'personMentionChoice',

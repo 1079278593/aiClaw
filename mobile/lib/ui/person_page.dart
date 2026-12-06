@@ -170,7 +170,7 @@ double speechLevel(double level) {
 }
 
 class _PersonPageState extends State<PersonPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _input = TextEditingController();
   final _inputScroll = ScrollController();
   final _inputFocus = FocusNode();
@@ -268,6 +268,19 @@ class _PersonPageState extends State<PersonPage>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
+    // 侧滑的收尾动画：拖动只累积位移，松手后由它把内容推走 / 拉回。
+    _swipeSettle = AnimationController(vsync: this)
+      ..addListener(() {
+        if (!mounted) return;
+        final t = Curves.easeOut.transform(_swipeSettle.value);
+        setState(() => _swipeDx = _settleFrom + (_settleTo - _settleFrom) * t);
+      })
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.completed) return;
+        final done = _onSettleDone;
+        _onSettleDone = null;
+        done?.call();
+      });
     _name = widget.initialName;
     _pane = widget.initialPane;
     _input.text = _draft.text;
@@ -290,6 +303,7 @@ class _PersonPageState extends State<PersonPage>
     _voiceTicker?.cancel();
     widget.controller.leavePersonChat();
     _pulse.dispose();
+    _swipeSettle.dispose();
     _soundLevel.dispose();
     _inputScroll.dispose();
     _inputFocus.removeListener(_onInputFocusChanged);
@@ -1498,37 +1512,90 @@ class _PersonPageState extends State<PersonPage>
     PersonPane.raw,
   ];
 
-  /// 往左滑是下一格，往右滑是上一格，两头都绕回去。
-  void _cyclePane({required int step}) {
-    final cycle = _swipeCycle;
-    final index = cycle.indexOf(_pane);
-    if (index < 0) {
-      _setPane(cycle.first);
-      return;
-    }
-    _setPane(cycle[(index + step) % cycle.length]);
-  }
-
+  /// 拖动中的横向位移（逻辑像素）。它直接决定内容整体挪多少。
   var _swipeDx = 0.0;
 
-  void _onPaneDragStart(DragStartDetails details) => _swipeDx = 0;
+  /// 松手后的收尾动画。分两段，和 iOS 分页同一个感觉：
+  /// 先把这一页推出去（露出底色），到点换内容，再把新一页从另一侧推回来。
+  /// 以前是松手瞬间 `setState` 换页——内容一点不动，页面突然变成另一页，
+  /// 读起来就是「跳了一下」。
+  late final AnimationController _swipeSettle;
+  double _settleFrom = 0;
+  double _settleTo = 0;
+  VoidCallback? _onSettleDone;
 
-  void _onPaneDragUpdate(DragUpdateDetails details) => _swipeDx += details.delta.dx;
+  void _animateSwipeTo({
+    required double from,
+    required double to,
+    VoidCallback? onDone,
+  }) {
+    _settleFrom = from;
+    _settleTo = to;
+    _onSettleDone = onDone;
+    // 尊重系统的「减少动态效果」：那种情况下不做滑动，直接到位。
+    _swipeSettle.duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    _swipeSettle.forward(from: 0);
+  }
 
-  void _onPaneDragCancel() => _swipeDx = 0;
+  void _onPaneDragStart(DragStartDetails details) {
+    _swipeSettle.stop();
+    _onSettleDone = null;
+    _swipeDx = 0;
+  }
+
+  void _onPaneDragUpdate(DragUpdateDetails details) {
+    setState(() => _swipeDx += details.delta.dx);
+  }
+
+  void _onPaneDragCancel() {
+    if (_swipeDx == 0) return;
+    _animateSwipeTo(from: _swipeDx, to: 0);
+  }
 
   /// 判定一次侧滑：位移够远，或者甩得够快。
   ///
-  /// 两个门槛都有用：慢慢拖过去靠 48 的位移，快速轻扫靠速度，
-  /// 手指只是横向抖一下（选词、拖动光标）两个都不满足，不切页。
+  /// 两个门槛都有用：慢慢拖过去靠屏宽 22% 的位移，快速轻扫靠速度，
+  /// 手指只是横向抖一下（选词、拖动光标）两个都不满足，就弹回原位不换页。
   void _onPaneDragEnd(DragEndDetails details) {
     final dx = _swipeDx;
-    _swipeDx = 0;
     final vx = details.primaryVelocity ?? 0;
-    if (dx.abs() < 48 && vx.abs() < 350) return;
     // 抽屉开着时不切页：那是另一层界面，手指在它上面动不该换背后那页。
-    if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) return;
-    _cyclePane(step: (dx != 0 ? dx : vx) > 0 ? -1 : 1);
+    if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) {
+      _animateSwipeTo(from: dx, to: 0);
+      return;
+    }
+    final threshold = MediaQuery.sizeOf(context).width * 0.22;
+    final goNext = dx < -threshold || vx < -350;
+    final goPrev = dx > threshold || vx > 350;
+    final next = (goNext || goPrev) ? _neighborPane(step: goNext ? 1 : -1) : null;
+    if (next == null) {
+      _animateSwipeTo(from: dx, to: 0);
+      return;
+    }
+    final width = MediaQuery.sizeOf(context).width;
+    // 往左翻 = 这一页滑出左边，新一页从右边进来（和 iOS 翻页一致）。
+    final out = goNext ? -width : width;
+    _animateSwipeTo(
+      from: dx,
+      to: out,
+      onDone: () {
+        if (!mounted) return;
+        _setPane(next);
+        // 新一页先摆在屏幕另一侧，再滑回原位：这样眼睛看到的是「推」，不是「换」。
+        setState(() => _swipeDx = -out);
+        _animateSwipeTo(from: -out, to: 0);
+      },
+    );
+  }
+
+  /// 循环里相对当前页偏移 [step] 的那一页。当前页不在循环里时退回第一格。
+  PersonPane? _neighborPane({required int step}) {
+    final cycle = _swipeCycle;
+    final index = cycle.indexOf(_pane);
+    if (index < 0) return cycle.isEmpty ? null : cycle.first;
+    return cycle[(index + step) % cycle.length];
   }
 
   Future<void> _loadChats() async {
@@ -1765,7 +1832,22 @@ class _PersonPageState extends State<PersonPage>
           },
           child: Stack(
             children: [
-              content,
+              // 内容被推开时露出的底：比页面底色深一档，才看得出「这一页滑走了」。
+              // 静止时和页面同色，看不见。
+              Positioned.fill(
+                child: ColoredBox(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                ),
+              ),
+              // 横移只在真的在拖 / 收尾时才加，静止时严格是 0：
+              // 给内容套一层 `Transform` 会另建合成层，静态时没必要付这个代价。
+              if (_swipeDx != 0)
+                Transform.translate(
+                  offset: Offset(_swipeDx, 0),
+                  child: content,
+                )
+              else
+                content,
               if (_voiceHolding || _listening)
                 VoiceHoldOverlay(
                   elapsed: _voice.elapsed,

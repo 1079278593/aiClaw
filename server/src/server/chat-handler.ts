@@ -5,7 +5,8 @@ import type { ContextBudgetReport } from "../chat/context-budget.js";
 import type { TokenSpeedSnapshot } from "../chat/speed.js";
 import type { UsageRecord } from "../llm/types.js";
 import type { getLogger } from "../logger/index.js";
-import { loadSession, setSessionFocusPerson } from "../session/index.js";
+import { loadSession, prepareRegenerate, setSessionFocusPerson } from "../session/index.js";
+import { extractTextContent } from "../chat/context-budget.js";
 import type { Client } from "./protocol.js";
 import { sendToClient } from "./send.js";
 import { buildAugmentedUserContent } from "./services/chat-content.js";
@@ -372,5 +373,136 @@ export async function processChatMessage(options: {
   } finally {
     if (activeChats.get(sessionId)?.runId === runId) activeChats.delete(sessionId);
     if (manualOrganizePerson) markManualOrganize(manualOrganizePerson, false);
+  }
+}
+
+/**
+ * 重新生成一条回答。
+ *
+ * 流程刻意和 `processChatMessage` 分开，而不是给它加个开关：
+ * 那边一整套「人物原文落盘 / 提到谁 / 整理」的入口逻辑在重做一次回答时
+ * 全都不该再跑一遍（同一句话会被记两次原文、第二次还会重新算提到的人）。
+ * 这里只做三件事：截断到这条回答之前、拿那条提问再问一次、照常推流。
+ *
+ * 用户消息**不重新写入**（`reuseUserMessage`），所以气泡不会变成两条。
+ */
+export async function regenerateMessage(options: {
+  client: Client;
+  sessionId: string;
+  messageId: string;
+  provider: ProviderName;
+  model: string;
+  thinkingEffort?: string;
+  pendingPermissions: Map<string, { resolve: (allowed: boolean) => void; sessionId: string }>;
+  config: Config;
+  logger: ReturnType<typeof getLogger>;
+}): Promise<void> {
+  const { client, sessionId, messageId, provider, model, thinkingEffort, pendingPermissions, config, logger } = options;
+
+  cancelChat(sessionId, pendingPermissions);
+  const prepared = await prepareRegenerate(sessionId, messageId).catch(() => null);
+  if (!prepared) {
+    sendToClient(client, { type: "error", sessionId, message: "这条回答已经不在了，或它前面没有提问" });
+    return;
+  }
+
+  const runId = randomUUID();
+  const controller = new AbortController();
+  activeChats.set(sessionId, { controller, runId });
+  let sequence = 0;
+  const sendChatEvent = <T extends { type: string }>(event: T): void => {
+    sendToClient(client, { ...event, sessionId, runId, sequence: ++sequence } as Parameters<typeof sendToClient>[1]);
+  };
+
+  const prompt = prepared.prompt;
+  const promptText = extractTextContent(prompt.content);
+  // 回放同一条提问：内容照旧（含当时附带的图片与文件预览）。
+  const llmUserContent = prompt.content ?? promptText;
+
+  try {
+    sendChatEvent({ type: "chatStart", userMessageId: prompt.id });
+    let fullResponse = "";
+    let usage: UsageRecord | undefined;
+    let contextUsage: UsageRecord | undefined;
+    let budget: ContextBudgetReport | undefined;
+    let tokenSpeed: TokenSpeedSnapshot | undefined;
+
+    for await (const result of chatStream(sessionId, llmUserContent, config, {
+      provider,
+      model,
+      thinkingEffort,
+      userMessageId: prompt.id,
+      reuseUserMessage: true,
+      signal: controller.signal,
+      onToolCall: (name, input, callId) => sendChatEvent({ type: "toolCall", name, input, callId }),
+      onToolResult: (name, content, isError, callId) =>
+        sendChatEvent({ type: "toolResult", name, content, isError, callId }),
+      onLoopProgress: (progress) =>
+        sendChatEvent({ type: "loopProgress", round: progress.round, toolCalls: progress.toolCalls, maxToolCalls: progress.maxToolCalls }),
+      checkPermission: async (toolName, input) => {
+        if (client.writePermOpen) return true;
+        const risk = classifyToolRisk(toolName, input, config.fs?.confirm ?? "session");
+        const key = sessionGrantKey(toolName, input);
+        const grants = (client.grants ??= new Set<string>());
+        if (!needsConfirmation(risk, grants, key)) return true;
+        const requestId = randomUUID();
+        sendChatEvent({
+          type: "toolPermissionRequest",
+          requestId,
+          toolName,
+          risk,
+          details: buildPermissionDetails(toolName, input),
+        });
+        const allowed = await new Promise<boolean>((resolve) =>
+          pendingPermissions.set(requestId, { resolve, sessionId }));
+        if (allowed && risk === "session") grants.add(key);
+        return allowed;
+      },
+    })) {
+      if (result.done) {
+        if (result.cancelled) {
+          sendChatEvent({ type: "chatCancelled", fullResponse });
+          return;
+        }
+        usage = result.usage;
+        contextUsage = result.contextUsage;
+        budget = result.budget;
+        tokenSpeed = result.tokenSpeed;
+        continue;
+      }
+      if (result.reasoning) sendChatEvent({ type: "chatReasoning", chunk: result.chunk });
+      else if (result.tokenSpeed) sendChatEvent({ type: "chatSpeed", ...result.tokenSpeed });
+      else {
+        fullResponse += result.chunk;
+        sendChatEvent({ type: "chatChunk", chunk: result.chunk });
+      }
+    }
+
+    if (usage) await appendUsageRecord(usage);
+    const summarize = (record: UsageRecord | undefined) => record ? {
+      model: record.model,
+      provider: record.provider,
+      inputTokens: record.inputTokens,
+      outputTokens: record.outputTokens,
+      billingOutputTokens: record.billingOutputTokens,
+      thinkingTokens: record.thinkingTokens,
+      cachedReadTokens: record.cachedReadTokens,
+      cachedWriteTokens: record.cachedWriteTokens,
+      cost: record.cost,
+    } : undefined;
+    sendChatEvent({
+      type: "chatEnd",
+      fullResponse,
+      usage: summarize(usage),
+      contextUsage: summarize(contextUsage),
+      tokenSpeed,
+      ...(budget ? { budget } : {}),
+    });
+    logger.info(`Regenerated answer in ${sessionId}`);
+  } catch (error) {
+    logger.error(`Regenerate error: ${(error as Error).message}`);
+    sendToClient(client, { type: "error", sessionId, runId, sequence: ++sequence, message: `重新生成失败：${(error as Error).message}` });
+  } finally {
+    if (activeChats.get(sessionId)?.runId === runId) activeChats.delete(sessionId);
   }
 }

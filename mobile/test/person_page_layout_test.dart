@@ -222,13 +222,14 @@ void main() {
   /// 在右边缘那一条里横向甩一下。`dx` 负数往左（下一格），正数往右（上一格）。
   ///
   /// 起手点离右边缘 45，落在 56 的热区里；页面中间不接横向拖拽（那里要留给选词）。
+  /// 收尾是两段 200ms 的动画（推走旧页 → 拉回新页），所以要 pump 足 500ms。
   /// 不用 `pumpAndSettle`：对话页在测试环境里连不上服务端，顶栏下面挂着一条
   /// 永不停止的进度条，settle 永远等不完。
   Future<void> swipe(WidgetTester tester, double dx) async {
     final x = tester.view.physicalSize.width - 45;
     await tester.flingFrom(Offset(x, 400), Offset(dx, 0), 800);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 500));
   }
 
   testWidgets('侧滑按「档案 → 对话 → 摘要 → 原文 → 档案」循环', (tester) async {
@@ -252,6 +253,39 @@ void main() {
     await swipe(tester, -260);
     expect(currentPane(tester), '档案');
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('侧滑时内容跟着手指横移，不是瞬切', (tester) async {
+    final controller = AppController(api: _Api())..baseUrl = 'http://x'..token = 't';
+    await _pump(tester, controller);
+
+    // 拿档案页顶部的「编辑」当参照：它在 body 里，会跟着 body 位移；
+    // 顶栏（AppBar）不属于 body，不能用来判断内容有没有在动。
+    final anchor = find.text('编辑');
+    expect(anchor, findsOneWidget);
+    final origin = tester.getTopLeft(anchor).dx;
+
+    // 慢慢拖：按住时内容就该偏过去，松手前还不能换页。
+    final start = Offset(tester.view.physicalSize.width - 40, 400);
+    final gesture = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump(const Duration(milliseconds: 20));
+
+    expect(tester.getTopLeft(anchor).dx, lessThan(origin - 30),
+        reason: '内容应跟着手指往左移');
+    expect(currentPane(tester), '档案', reason: '手指还按着，不该提前换页');
+
+    await gesture.moveBy(const Offset(-120, 0));
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // 抬起后才换页，而且换过去的内容回到原位（新一页从另一侧滑回来）。
+    expect(currentPane(tester), '对话');
     expect(tester.takeException(), isNull);
   });
 

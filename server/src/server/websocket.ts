@@ -4,7 +4,7 @@ import type { Config } from "../config/index.js";
 import type { getLogger } from "../logger/index.js";
 import { isReflectionsSession, loadAppState, setLastActiveSession } from "../app-state/index.js";
 import { loadSession } from "../session/index.js";
-import { processChatMessage, cancelChat } from "./chat-handler.js";
+import { processChatMessage, cancelChat, regenerateMessage } from "./chat-handler.js";
 import type { Client, ClientMessage } from "./protocol.js";
 import { sendToClient } from "./send.js";
 import { loadConfigWithoutApiKey } from "../config/index.js";
@@ -181,6 +181,30 @@ export function handleWebSocketConnection(
       }
       if (message.type === "cancelChat") {
         cancelChat(message.sessionId, pendingPermissions);
+        return;
+      }
+      if (message.type === "regenerateMessage") {
+        if (!message.sessionId || !message.messageId) {
+          sendToClient(client, { type: "error", message: "缺少会话或消息 id" });
+          return;
+        }
+        client.sessionId = message.sessionId;
+        const limit = consumeRateLimit(`chat:${client.tenantId ?? "-"}`, CHAT_LIMIT_PER_MINUTE);
+        if (!limit.allowed) {
+          sendToClient(client, { type: "error", message: "请求过于频繁，请稍后再试" });
+          return;
+        }
+        void regenerateMessage({
+          client,
+          sessionId: message.sessionId,
+          messageId: message.messageId,
+          provider: message.provider,
+          model: message.model,
+          thinkingEffort: message.thinkingEffort,
+          pendingPermissions,
+          config: activeConfig,
+          logger,
+        });
         return;
       }
       sendToClient(client, { type: "error", message: `Unknown message type: ${(message as { type: string }).type}` });

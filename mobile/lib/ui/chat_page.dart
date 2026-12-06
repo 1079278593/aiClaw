@@ -481,18 +481,29 @@ class _ChatPageState extends State<ChatPage> {
                                     itemCount: runtime.messages.length,
                                     itemBuilder: (context, index) {
                                       final message = runtime.messages[index];
+                                      final isLast = index == runtime.messages.length - 1;
                                       return _MessageTile(
                                         controller: widget.controller,
                                         message: message,
                                         // 只有最后一条助手气泡、整轮还在生成、
                                         // 且它一个字都还没吐出来时才算「等待第一段」。
                                         waiting: streaming &&
-                                            index == runtime.messages.length - 1 &&
+                                            isLast &&
                                             message.role == 'assistant' &&
                                             message.text.isEmpty &&
                                             message.reasoning.isEmpty &&
                                             message.tools.isEmpty,
                                         onRestart: () => _truncate(message),
+                                        // 「重新生成」只挂在最后一条回答上：服务端会
+                                        // 从这一条起删掉后面全部内容，对中间那些点一下
+                                        // 等于悄悄丢掉后几轮对话。
+                                        onRegenerate: isLast &&
+                                                !streaming &&
+                                                message.role == 'assistant' &&
+                                                !message.id.startsWith('local-') &&
+                                                message.id.isNotEmpty
+                                            ? () => _regenerate(message)
+                                            : null,
                                       );
                                     },
                                   ),
@@ -956,8 +967,8 @@ class _ChatPageState extends State<ChatPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('从此重开'),
-        content: const Text('这条消息之后的内容会被删掉。'),
+        title: const Text('编辑重发'),
+        content: const Text('这条消息之后的回答会被删掉，原文会放回输入框，改完再发。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -965,7 +976,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('重开'),
+            child: const Text('重发'),
           ),
         ],
       ),
@@ -976,6 +987,28 @@ class _ChatPageState extends State<ChatPage> {
     } on ApiException catch (error) {
       if (!mounted || error.unauthorized) return;
       widget.controller.showSessionError(widget.sessionId, error.message);
+      return;
+    }
+    // 把那句话放回输入框：这是「打字错了」这个场景真正要做的事。
+    // 只截断不还原文，用户还得自己回忆、重打一遍。
+    if (!mounted) return;
+    _input.text = message.text;
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _inputFocus.requestFocus();
+  }
+
+  /// 重新生成最后一条回答。
+  ///
+  /// 只给最后一条助手气泡这个入口：服务端会从这条回答起把后面的内容全删掉，
+  /// 对中间那条点「重新生成」等于悄悄丢掉了后面几轮对话。
+  Future<void> _regenerate(DisplayMessage message) async {
+    if (message.id.startsWith('local-') || message.id.isEmpty) return;
+    final ok = widget.controller.regenerateChat(widget.sessionId, message.id);
+    if (!ok) {
+      widget.controller.showSessionError(
+        widget.sessionId,
+        widget.controller.machine.runtimeOf(widget.sessionId).errorMessage ?? '暂时无法重新生成',
+      );
     }
   }
 
@@ -1629,11 +1662,15 @@ class _MessageTile extends StatefulWidget {
     required this.controller,
     required this.message,
     required this.onRestart,
+    this.onRegenerate,
     this.waiting = false,
   });
   final AppController controller;
   final DisplayMessage message;
   final VoidCallback onRestart;
+
+  /// 「重新生成」；null 表示这一条不给这个入口（不是最后一条回答、或正在生成）。
+  final VoidCallback? onRegenerate;
 
   /// 这一轮正在等第一段内容回来（`chatStart` 之后、第一个 chunk 之前）。
   ///
@@ -1727,6 +1764,19 @@ class _MessageTileState extends State<_MessageTile> {
     if (!mine) {
       for (final ref in proposalsInMessage(message)) {
         actions.add(PendingApplyButton(controller: widget.controller, ref: ref));
+      }
+      // 重新生成排在提案下面：提案是「这一轮要落地的结果」，更主要；
+      // 「再答一次」是补救动作，放在同一列末尾。
+      //
+      // 一条**什么都没写出来**的回答不给这个入口：被取消、被拒授权的那一轮就是
+      // 这种空壳，它整条本来就不画（见下面的「没有可见内容的气泡不要画」），
+      // 给它挂个按钮反而会把这具空壳撑出来。
+      final regenerate = widget.onRegenerate;
+      final hasAnyContent = message.text.isNotEmpty ||
+          message.reasoning.isNotEmpty ||
+          message.tools.isNotEmpty;
+      if (regenerate != null && !waiting && hasAnyContent) {
+        actions.add(_RegenerateButton(onPressed: regenerate));
       }
     }
     // 语音占位气泡正文是空的（还在识别），不能因为「没内容」被丢掉；
@@ -1832,6 +1882,38 @@ class _MessageTileState extends State<_MessageTile> {
           else if (waiting)
             const TranscribingPlaceholder(label: '正在生成'),
         ],
+      ),
+    );
+  }
+}
+
+/// 气泡里的「重新生成」。
+///
+/// 用文字按钮而不是图标：这个动作**会删掉**当前这条回答再重跑，代价是真实的
+/// （原来的回答、以及它带出来的工具结果都会消失）。做成一个不起眼的图标，
+/// 手指划一下就可能误触。文字按钮至少让人先看清它要干什么。
+///
+/// 用 `TextButton` 而不是 `FilledButton.tonal`：它和上面的「查看改动」不是
+/// 同一层级的动作，压在气泡底部不该抢主色（design/03 按钮一节）。
+class _RegenerateButton extends StatelessWidget {
+  const _RegenerateButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return TextButton.icon(
+      onPressed: onPressed,
+      icon: const Icon(Icons.refresh, size: AiFont.icon),
+      label: const Text('重新生成'),
+      style: TextButton.styleFrom(
+        minimumSize: const Size(0, 28),
+        padding: const EdgeInsets.symmetric(horizontal: AiSpace.s1),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: theme.colorScheme.onSurfaceVariant,
+        textStyle: theme.textTheme.labelMedium,
+        visualDensity: VisualDensity.compact,
       ),
     );
   }

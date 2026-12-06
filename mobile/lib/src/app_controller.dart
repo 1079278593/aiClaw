@@ -664,6 +664,40 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
+  /// 重新生成某一条回答（App 侧入口）。
+  ///
+  /// 模型沿用这条回答当时用的 provider / model / thinking：用户点「重新生成」
+  /// 通常是「这次答得不好，再答一次」，不是「换个模型」。想换模型，先用
+  /// 输入框上方那一行切，再发新消息。
+  bool regenerateChat(String sessionId, String messageId) {
+    final active = config;
+    final runtime = machine.runtimeOf(sessionId);
+    if (active == null) return false;
+    if (!socket.isOpen) {
+      runtime.errorMessage = '未连接';
+      notifyListeners();
+      return false;
+    }
+    final provider = runtime.lastProvider?.isNotEmpty == true ? runtime.lastProvider! : draftProvider;
+    final model = runtime.lastModel?.isNotEmpty == true ? runtime.lastModel! : draftModel;
+    final thinking = runtime.lastThinkingEffort?.isNotEmpty == true
+        ? runtime.lastThinkingEffort!
+        : draftThinking;
+    final ok = machine.regenerate(
+      sessionId,
+      messageId,
+      regeneratePayload(
+        sessionId: sessionId,
+        messageId: messageId,
+        provider: provider,
+        model: model,
+        thinkingEffort: thinking,
+      ),
+    );
+    notifyListeners();
+    return ok;
+  }
+
   /// 语音发送：先插一条「正在识别」的占位气泡，识别回来原地换成文字再发给 AI。
   ///
   /// 为什么要占位而不是先转完再插消息：识别通常要 1~5 秒，

@@ -300,6 +300,37 @@ export async function truncateSession(
   return session;
 }
 
+/**
+ * 重新生成的准备：把指定回答及其之后的内容删掉，返回那条提问。
+ *
+ * 为什么截到「这条回答」而不是「这条提问」：要重做的就是这条回答，提问本身
+ * 要留着（下一步拿它再问一次，不新增一条一样的用户消息）。所以截断点是这条
+ * assistant 消息，前一条 user 消息就是提问。
+ *
+ * 找不到这条回答、或它前面没有提问时返回 null —— 调用方据此回一句错误，
+ * 不要静默重发（那会变成「什么都没做但界面上多了一条」）。
+ */
+export async function prepareRegenerate(
+  sessionId: string,
+  messageId: string,
+  userDataDir?: string,
+): Promise<{ session: Session; prompt: Message } | null> {
+  const session = await loadSession(sessionId, userDataDir);
+  const index = session.messages.findIndex((message) => message.id === messageId);
+  if (index < 0) return null;
+  if (session.messages[index]?.role !== "assistant") return null;
+  // 往前找最近的一条 user：中间可能隔着工具消息。
+  let promptIndex = index - 1;
+  while (promptIndex >= 0 && session.messages[promptIndex]?.role !== "user") promptIndex -= 1;
+  if (promptIndex < 0) return null;
+  const prompt = session.messages[promptIndex]!;
+  session.messages = session.messages.slice(0, index);
+  session.updatedAt = new Date().toISOString();
+  await saveSession(session, userDataDir);
+  logger.info(`Regenerate ${sessionId}: dropped from ${messageId}, kept ${session.messages.length} messages`);
+  return { session, prompt };
+}
+
 export async function getInitialSession(userDataDir?: string): Promise<Session> {
   const sessions = (await listSessions(userDataDir)).filter((session) => !session.personId);
   const appState = await loadAppState(userDataDir);

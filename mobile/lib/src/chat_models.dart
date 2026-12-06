@@ -351,3 +351,22 @@ Map<String, Object?> chatMessagePayload({
   }
   return payload;
 }
+
+/// 重新生成某一条回答的载荷。
+///
+/// 只带「哪一条」和这次的模型：提问内容由服务端从会话里取，客户端不重发，
+/// 免得同一句话在 jsonl 里存两遍（见服务端 `reuseUserMessage`）。
+Map<String, Object?> regeneratePayload({
+  required String sessionId,
+  required String messageId,
+  required String provider,
+  required String model,
+  required String thinkingEffort,
+}) => {
+  'type': 'regenerateMessage',
+  'sessionId': sessionId,
+  'messageId': messageId,
+  'provider': provider,
+  'model': model,
+  'thinkingEffort': thinkingEffort,
+};

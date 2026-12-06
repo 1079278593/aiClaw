@@ -46,7 +46,7 @@ HTTP 失败时读 JSON 的 `error` 字符串。401 回到连接页。下文成�
 | 字段 | 用途 |
 |---|---|
 | `accountId` | 当前账号 id |
-| `providers[]` | `id`、`label`、`configured`、`models[{id,label}]`。顺序为 DeepSeek、千问、智谱 |
+| `providers[]` | `id`、`label`、`configured`、`models[{id,label}]`。顺序为智谱、千问、DeepSeek、Command Code |
 | `defaultProvider` / `defaultModel` | 新对话使用的默认模型。保存时必须属于所选服务，且该服务已有密钥 |
 | `trilium.baseUrl` / `trilium.configured` | Trilium 地址。`configured` 表示已有 ETAPI 令牌 |
 | `tavily.configured` | 网页搜索密钥是否已填写 |
@@ -120,6 +120,32 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 ## 5. 重开与压缩
 
 `POST /api/sessions/:id/truncate`，body `{ messageId }`。`messageId` 是该条用户消息的 `id`。成功 `{ ok: true, messageCount }`。然后对该会话重新 `joinSession`。
+
+手机上长按自己的气泡走这条：确认后截断，并把那段文字放回输入框（「打字错了」真正要做的是改完再发）。
+
+### 重新生成
+
+```json
+{
+  "type": "regenerateMessage",
+  "sessionId": "",
+  "messageId": "",
+  "provider": "",
+  "model": "",
+  "thinkingEffort": ""
+}
+```
+
+`messageId` 是那条 **assistant** 消息的 `id`。服务端从它起把后面的内容全删掉，
+再拿它前面最近那条 user 提问重跑一次；提问本身留着，不新增第二条一样的用户消息。
+
+所以客户端要做的只有两件事：本地先裁掉这条回答及之后（否则按下去看见旧回答不动，
+会以为没生效），再发这条消息。之后的事件和一轮普通 `chatMessage` 一模一样
+（`chatStart` / `chatChunk` / `chatEnd`），不需要另写一套渲染。
+
+界面只在**最后一条**回答下挂「重新生成」：对中间那条点一下会顺带删掉后面几轮对话，
+那不是用户想要的结果。什么都没写出来的空回答（被取消、被拒授权）也不挂。
+正在生成时（`isStreaming == true`）不出现这个入口。
 
 `POST /api/sessions/:id/compact`，body `{ keepRecentRounds }`。`keepRecentRounds` 是非负整数，表示保留最近几轮。成功 `{ ok: true, archivedAs }`。然后重新 `joinSession`。
 

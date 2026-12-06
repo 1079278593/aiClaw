@@ -17,6 +17,7 @@ import {
   listPersonSessions,
   getInitialSession,
   renameSession,
+  prepareRegenerate,
 } from "./index.js";
 import { setLastActiveSession } from "../app-state/index.js";
 
@@ -102,6 +103,36 @@ describe("session", () => {
   it("renameSession rejects blank titles", async () => {
     const session = await createSession("Keep Me", testDir);
     await expect(renameSession(session.id, "   ", testDir)).rejects.toThrow("Session title is required");
+  });
+
+  it("prepareRegenerate 截到这条回答之前，并把那条提问交回去", async () => {
+    const session = await createSession("Regen", testDir);
+    await addMessage(session.id, { id: "u1", role: "user", content: "第一问", timestamp: new Date().toISOString() }, testDir);
+    await addMessage(session.id, { id: "a1", role: "assistant", content: "第一答", timestamp: new Date().toISOString() }, testDir);
+    await addMessage(session.id, { id: "u2", role: "user", content: "第二问", timestamp: new Date().toISOString() }, testDir);
+    await addMessage(session.id, { id: "a2", role: "assistant", content: "第二答", timestamp: new Date().toISOString() }, testDir);
+
+    const prepared = await prepareRegenerate(session.id, "a2", testDir);
+    expect(prepared).not.toBeNull();
+    // 交回的是「这条回答之前的那条提问」，不是最早那条。
+    expect(prepared!.prompt.id).toBe("u2");
+
+    // 落盘结果：a2 及其之后都没了，u2 留着（重跑时要拿它再问一次）。
+    const loaded = await loadSession(session.id, testDir);
+    expect(loaded.messages.map((message) => message.id)).toEqual(["u1", "a1", "u2"]);
+  });
+
+  it("prepareRegenerate 对不存在的 id 返回 null，不静默清空会话", async () => {
+    const session = await createSession("Regen missing", testDir);
+    await addMessage(session.id, { id: "u1", role: "user", content: "问", timestamp: new Date().toISOString() }, testDir);
+    await addMessage(session.id, { id: "a1", role: "assistant", content: "答", timestamp: new Date().toISOString() }, testDir);
+
+    expect(await prepareRegenerate(session.id, "nope", testDir)).toBeNull();
+    // 用户消息本身不能被当成重做目标。
+    expect(await prepareRegenerate(session.id, "u1", testDir)).toBeNull();
+
+    const loaded = await loadSession(session.id, testDir);
+    expect(loaded.messages).toHaveLength(2);
   });
 
   it("getInitialSession restores last active session when valid", async () => {

@@ -66,7 +66,6 @@ selectSession(B)
 ## 5. 运行与序号
 
 处理某个会话的流事件时：
-
 1. `chatStart` 设置该会话的 `currentRunId`、`lastSequence`，并把 `isStreaming` 设为 true。
 2. 其后的 `chatChunk`、`chatReasoning`、`toolCall`、`toolResult`、`toolPermissionRequest`、`chatEnd`、`chatCancelled`，以及带 `sequence` 的 `error`，只有在 `runId` 相同、`sequence` 大于 `lastSequence`、且 `isStreaming` 仍为 true 时才应用。应用后把 `lastSequence` 更新为该 `sequence`。
 3. `chatEnd` 与 `chatCancelled` 应用后把 `isStreaming` 设为 false。`chatEnd` 若带 `fullResponse`，助手正文以它为准。带 `sequence` 的 `error` 应用后同样把 `isStreaming` 设为 false，并把 `message` 显示在该会话上。
@@ -74,6 +73,22 @@ selectSession(B)
 5. `error` 有 `sessionId` 但没有 `sequence`：归到该会话（前台直接显示，后台进入 `pendingEvents`），不走序号校验，也不改 `currentRunId`。`error` 没有 `sessionId`：只作连接级提示，不写入任何会话。
 
 WebSocket 保持发送顺序，但不能代替 `runId`。同会话的新请求会中止旧请求，旧请求的清理事件仍可能晚到。
+
+### 重新生成
+
+`regenerate(sessionId, messageId, payload)` 走的是同一条流事件通道，只是本地要多做一步：
+
+```text
+若该会话 isBusy -> 拒绝（这一轮还没收尾，不抢同一个会话）
+在 messages 里找 messageId，找不到或不是 assistant -> 拒绝
+从它起把 messages 截到末尾（含它自己）
+beginTurn(sessionId)        // 摆好「正在生成」的落点
+发送 regenerateMessage      // 提问内容由服务端从会话里取，客户端不重发
+```
+
+此后的事件与一轮普通发送完全一致（`chatStart` 会认领 `beginTurn` 摆下的那条气泡），第 5 节的序号规则照旧。
+
+本地先裁这一步是必须的：服务端要先截断、再跑一遍模型才会推流，中间那几百毫秒里如果旧回答还在，用户会以为按钮没生效。提问那条**不删**——服务端拿它再问一次，删了就没得问。
 
 ## 6. sessionLoaded
 
@@ -129,3 +144,4 @@ A 在后台收到 toolPermissionRequest(R1)
 3. A 等待权限时切到 B，A 不被自动拒绝；切回 A 后可继续确认。
 4. 同一会话取消后立即重新发送，旧运行的迟到事件不影响新运行。
 5. 快速 A → B → A 后，旧 `sessionLoaded` 不覆盖最新 A 的状态。
+6. 重新生成：本地立刻裁掉目标回答及其之后、提问留下、尾部换成占位；`isBusy` 时拒绝且一条不删；目标是用户消息时拒绝。

@@ -241,6 +241,7 @@ Client → Server:
 | `ping` | — |
 | `joinSession` | `sessionId` |
 | `chatMessage` | `sessionId`, `content`, `images?`, `provider`, `model`, `thinkingEffort?`, `previewPath?`, `selectedPreviewText?` |
+| `regenerateMessage` | `sessionId`, `messageId`（assistant 消息 id）, `provider`, `model`, `thinkingEffort?` |
 | `toolPermissionResponse` | `requestId`, `allowed` |
 | `setWritePermission` | `enabled` |
 
@@ -263,13 +264,14 @@ Server → Client:
 - **`chatStream()`** — Async generator that drives the agentic loop, yields reasoning chunks and tool events in real-time, then sends the final text as a single `chatChunk`
 - **Agentic loop** (`runAgenticLoop`): non-streaming LLM `complete()` calls, iterates tool-call→tool-result until `finish_reason !== "tool_calls"` or `maxToolCalls` reached
 - **Final output**: the entire response text is sent in one `chatChunk`, then rendered as Markdown on `chatEnd`
+- **Regenerate**: `regenerateMessage()`（`server/chat-handler.ts`）先 `prepareRegenerate()` 把目标回答及其之后从会话里删掉，再拿它前面那条提问重跑一遍 `chatStream`。提问不重写（`reuseUserMessage`），所以不会在 jsonl 里出现两条一样的用户消息，客户端也不会看到两条气泡。事件形状与普通一轮完全一致。
 - **Context truncation**: `truncateMessagesForContext()` — token-aware sliding window from newest to oldest
 - **System prompt**: `loadSystemPrompt()` 单一来源——`agents/main/AGENT.md` 存在且非空时用它，否则退回 `files/prompts/agent_system_prompt.txt`（旧装兼容）；末尾始终追加 `今天的日期是YYYY/MM/DD`。这两个路径都在 ACL 的 `denied` 内，但那只约束 Agent 工具，系统内部加载不受限。
 - **Compaction**: `compactSession()` 两步压缩（plan §9）——先独立调用一次 `extractConstraints()` 逐字抄写约束，再做现有摘要，结果拼成「摘要 + `## 以下为逐字保留的约束（勿改写）` + 清单」。约束提取失败只记日志，退回到原有的单步摘要。返回 `{ archivedAs, usage, constraints, constraintsExtracted }`。
 
 ### 3.4 LLM (`src/llm/`)
 - **Provider interface** (`LLMProvider`): `complete(apiKey, messages, options)` → `CompletionResponse`
-- **Provider implementations**: `ZaiProvider`, `DashScopeProvider`
+- **Provider implementations**: `ZaiProvider`, `DashScopeProvider`, `DeepSeekProvider`, `CommandCodeProvider`（`https://api.commandcode.ai/provider/v1`，OpenAI 兼容；思考档位靠 `reasoning_effort`，`thinkingOff` 映射为 `reasoning_effort: "off"`）
 - Both use raw `fetch` to OpenAI-compatible `/v1/chat/completions` endpoints
 - `CompletionOptions`: `model`, `baseUrl`, `temperature`, `maxTokens`, `thinkingEffort`, `tools?`
 - `CompletionResponse`: `content`, `finish_reason`, `tool_calls?`, `reasoning_content?`, `usage` (normalized)

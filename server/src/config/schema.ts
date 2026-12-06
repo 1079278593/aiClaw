@@ -306,8 +306,31 @@ export const DEFAULT_CONFIG = {
     commandcode: {
       apiKey: "",
       baseUrl: "https://api.commandcode.ai/provider/v1",
+      // 这份是**兜底**：config.json 里没写 providers.commandcode 时用它。
+      // 老装的 config.json 是完整的一份（含 thinking / cost），所以这边只保证
+      // 「模型 id 对得上、思考档位能选」，否则老装升级后模型列表会少一个。
       models: [
-        { id: "z-ai/glm-5.3-flash", label: "glm-5.3-flash", contextWindow: 1_048_576 },
+        {
+          id: "z-ai/glm-5.3-flash",
+          label: "glm-5.3-flash",
+          contextWindow: 1_048_576,
+          thinking: [
+            { id: "low", label: "low", params: { reasoning_effort: "low" } },
+            { id: "high", label: "high", params: { reasoning_effort: "high" } },
+            { id: "max", label: "max", params: { reasoning_effort: "max" } },
+          ],
+        },
+        {
+          id: "deepseek/deepseek-v4.1-flash",
+          label: "ds-v4.1-flash",
+          contextWindow: 1_048_576,
+          thinking: [
+            { id: "low", label: "low", params: { reasoning_effort: "low" } },
+            { id: "high", label: "high", params: { reasoning_effort: "high" } },
+            { id: "max", label: "max", params: { reasoning_effort: "max" } },
+          ],
+          thinkingOff: { reasoning_effort: "off" },
+        },
       ],
     },
   },

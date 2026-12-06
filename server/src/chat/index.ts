@@ -86,6 +86,14 @@ export interface ChatOptions {
    * 用完即弃，注册表本身不变。
    */
   extraTools?: ToolDefinition[];
+  /**
+   * 重新生成：提问已经作为最后一条 user 消息存在会话里，不要再写一遍。
+   *
+   * 只在重新生成时置 true。这条路径上 `userMessageId` 是**已有**那条的 id，
+   * `chatStream` 会跳过 `addMessage(sessionId, userMessage)`，免得同一条提问
+   * 在 jsonl 里出现两次；调用方负责先把这条回答及其之后的内容截掉。
+   */
+  reuseUserMessage?: boolean;
 }
 
 interface ChatRunSettings {
@@ -955,7 +963,10 @@ export async function chat(
   };
   const run = resolveChatRunSettings(config, options);
   const supportsImages = config.providers[run.providerName]?.models?.find((item) => item.id === run.model)?.modal === "vl";
-  const historyForProvider = sanitizeHistoryForProvider(session.messages, supportsImages);
+  const historySource = options.reuseUserMessage
+    ? session.messages.filter((message) => message.id !== userMessage.id)
+    : session.messages;
+  const historyForProvider = sanitizeHistoryForProvider(historySource, supportsImages);
   // 需要折叠的会话：先折叠、再只带游标之后的原文，并注入「当前有效」。其它会话原样。
   const prepared = await prepareFoldContext(session, historyForProvider, config);
 
@@ -1089,7 +1100,10 @@ export async function* chatStream(
   };
   const run = resolveChatRunSettings(config, options);
   const supportsImages = config.providers[run.providerName]?.models?.find((item) => item.id === run.model)?.modal === "vl";
-  const historyForProvider = sanitizeHistoryForProvider(session.messages, supportsImages);
+  const historySource = options.reuseUserMessage
+    ? session.messages.filter((message) => message.id !== userMessage.id)
+    : session.messages;
+  const historyForProvider = sanitizeHistoryForProvider(historySource, supportsImages);
   // 需要折叠的会话：先折叠、再只带游标之后的原文，并注入「当前有效」。其它会话原样。
   const prepared = await prepareFoldContext(session, historyForProvider, config);
 
@@ -1120,7 +1134,7 @@ export async function* chatStream(
   if (memoryKept) await markInjected(memory.ids).catch(() => undefined);
 
   logger.debug("Sending streaming chat to LLM", { sessionId, messageCount: messagesForContext.length });
-  await addMessage(sessionId, userMessage);
+  if (!options.reuseUserMessage) await addMessage(sessionId, userMessage);
   const provider = createProvider(run.providerName);
   const tools = options.omitTools ? [] : [...getTools(), ...(options.extraTools ?? [])];
   const llmOptions: CompletionOptions = {
