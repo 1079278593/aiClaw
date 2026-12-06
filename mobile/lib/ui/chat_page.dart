@@ -1887,17 +1887,49 @@ class _PendingApplyButtonState extends State<PendingApplyButton> {
 
   @override
   Widget build(BuildContext context) {
-    return AiChatCell.action(
-      context: context,
-      label: _done
-          ? '已应用'
-          : _dismissed
-              ? '已丢弃'
-              : '查看改动',
-      busy: _busy,
-      onPressed: _done || _dismissed ? null : _review,
-      note: '${widget.ref.label} · ${widget.ref.target}',
+    final note = _done
+        ? '已应用'
+        : _dismissed
+            ? '已丢弃'
+            : null;
+    // 动作在上、文章名在下：用户读完改动第一件事是「改还是不改」，
+    // 而「这是哪一篇」是随时可查的信息，压在底部不抢注意力。
+    // 应用/丢弃之后按钮那一行不再有可点的东西，但文章名仍然可点——
+    // 恰好是「结果我认了，去看看现在长什么样」这个最常见的收尾。
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AiChatCell.action(
+          context: context,
+          label: note ?? '查看改动',
+          busy: _busy,
+          onPressed: note == null ? _review : null,
+        ),
+        const SizedBox(height: AiSpace.half),
+        AiChatCell.docLink(
+          context: context,
+          label: '${widget.ref.label} · $_docName',
+          note: note,
+          onTap: () =>
+              openReflectionTarget(context, widget.controller, widget.ref.target),
+        ),
+      ],
     );
+  }
+
+  /// 文章名：取路径最后一段，去掉 `.md`。
+  ///
+  /// 不展示整条 `reflections/认知/某篇.md`：气泡只有 0.86 屏宽，一条路径会
+  /// 被省略号吃掉一半，看着像乱码。夹层信息在「查看改动」那张对比页里。
+  String get _docName {
+    final target = widget.ref.target.trim();
+    final trimmed = target.endsWith('.md')
+        ? target.substring(0, target.length - 3)
+        : target;
+    final slash = trimmed.lastIndexOf('/');
+    final name = slash == -1 ? trimmed : trimmed.substring(slash + 1);
+    return name.isEmpty ? target : name;
   }
 }
 

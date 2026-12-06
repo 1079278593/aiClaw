@@ -102,4 +102,22 @@ void main() {
     await tester.pump();
     expect(_editing(tester), isFalse, reason: '滑动阅读时键盘应当让位');
   });
+
+  testWidgets('键盘弹起时框架自己把光标滚进可视区，不能因此收键盘', (tester) async {
+    await _pump(tester);
+    await _focusBody(tester);
+    expect(_editing(tester), isTrue);
+
+    // 键盘弹起 = 视口变矮。框架会调 `ensureVisible` 把光标那一行滚进来，
+    // 这也是一次 `ScrollUpdateNotification`，但 `dragDetails` 是 null。
+    //
+    // 曾经这里不区分来源，于是：点正文 → 键盘弹起 → 框架滚动 → 收键盘
+    // → 键盘落下。表现正是「刚要弹起来又退回去」。
+    final scrollable = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scrollable.position.jumpTo(scrollable.position.pixels + 120);
+    await tester.pump();
+
+    expect(_editing(tester), isTrue,
+        reason: '框架为让出键盘做的滚动不是「用户在读」，不该收键盘');
+  });
 }

@@ -83,6 +83,67 @@ abstract final class AiChatCell {
     );
   }
 
+  /// 气泡里的「这是哪一篇」链接。
+  ///
+  /// 回答改的是某一篇具体的文章，但气泡上原来只有一颗「查看改动」，用户得先
+  /// 点开对比、再退出、再回文件夹才能读到原文——而这一篇的路径明明在手上。
+  ///
+  /// 做成 chip（浅底 + 图标 + 小字）而不是普通链接文字：它是**元信息**，
+  /// 不是这一轮回答的下一步动作（那个是下面的按钮），两件事在视觉上要能分开。
+  /// 底色取 `surfaceContainerHighest`，比自己气泡的 `surfaceContainerLow`
+  /// 深一档，压在气泡里才读得出是「一块」，不是正文。
+  static Widget docLink({
+    required BuildContext context,
+    required String label,
+    required VoidCallback? onTap,
+    String? note,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final muted = AiTokens.of(context).muted;
+    final radius = BorderRadius.circular(AiRadius.small);
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      borderRadius: radius,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AiSpace.s1,
+            vertical: AiSpace.half,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.description_outlined, size: AiFont.icon, color: muted),
+              const SizedBox(width: AiSpace.half),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              // 应用/丢弃之后这一条就没有下一步了，但「结果是什么」得留在原地，
+              // 否则一颗按钮消失、用户不确定自己是点了还是没点。
+              if (note != null && note.isNotEmpty) ...[
+                const SizedBox(width: AiSpace.half),
+                Text(
+                  '· $note',
+                  style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 气泡里的次级动作按钮。
   ///
   /// 用 tonal 而不是主按钮：一屏里可能有多个回答各带一个「应用」，

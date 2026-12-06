@@ -859,10 +859,27 @@ class _ReflectionPageState extends State<ReflectionPage> {
                 ? AiErrorState(message: _error!, onRetry: _load)
                 : NotificationListener<ScrollNotification>(
                     // 滚动就是在读，不是在写：一滑就收键盘（主流阅读类 App 的做法）。
-                    // 只认纵向、只认自己的列表，避免正文里横向滚动的图片行误触发。
+                    //
+                    // 但**只能认用户自己拖出来的滚动**。键盘弹起时视口变矮，
+                    // 框架会调 `ensureVisible` 把光标那一行滚进可视区；那也是一次
+                    // `ScrollStartNotification`/`ScrollUpdateNotification`，同样会冒泡
+                    // 到这里。不加区分时就是死循环：点正文 → 键盘弹起 → 框架滚动
+                    // → 这里收键盘 → 键盘落下。表现正是「刚要弹起来又退回去」。
+                    //
+                    // `dragDetails` 只在手指拖动时非空，框架发起的滚动是 null，
+                    // 用它能干净地区分这两件事。
                     onNotification: (notification) {
                       if (notification.depth != 0) return false;
                       if (notification.metrics.axis != Axis.vertical) return false;
+                      // `dragDetails` 只在这两种通知上有，且只在手指拖动时非空。
+                      final dragged = switch (notification) {
+                        ScrollStartNotification(:final dragDetails) =>
+                          dragDetails != null,
+                        ScrollUpdateNotification(:final dragDetails) =>
+                          dragDetails != null,
+                        _ => false,
+                      };
+                      if (!dragged) return false;
                       if (notification is ScrollUpdateNotification ||
                           notification is ScrollStartNotification) {
                         if (FocusManager.instance.primaryFocus != null) {

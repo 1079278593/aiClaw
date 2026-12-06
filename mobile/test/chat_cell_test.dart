@@ -2,6 +2,7 @@ import 'package:aiclaw_mobile/src/app_controller.dart';
 import 'package:aiclaw_mobile/src/chat_models.dart';
 import 'package:aiclaw_mobile/ui/chat_cell.dart';
 import 'package:aiclaw_mobile/ui/chat_page.dart';
+import 'package:aiclaw_mobile/ui/reflection_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,13 +80,52 @@ void main() {
     // 入口是「看」，不是「改」：应用不可撤销，点之前得先读一遍。
     expect(find.text('查看改动'), findsOneWidget);
     expect(find.text('应用'), findsNothing);
-    // 按钮旁边说明它属于哪一条提案，不必回头翻列表。
-    expect(find.text('修改 · reflections/认知/某篇.md'), findsOneWidget);
+    // 按钮下面说明它属于哪一条提案，点得进去看原文。
+    expect(find.text('修改 · 某篇'), findsOneWidget);
 
     // 点开是 base / proposed 两份对比，确认按钮在那张页上。
     await tester.tap(find.text('查看改动'));
     await tester.pump();
     expect(find.text('查看改动'), findsOneWidget);
+  });
+
+  testWidgets('文章名只写文件名，不把整条路径塞进气泡', (tester) async {
+    final controller = AppController();
+    controller.machine.selectSession('s1');
+    controller
+        .machine
+        .runtimeOf('s1')
+        .messages
+        .add(_withProposal('20261206T023512-ab3'));
+    await _pump(tester, controller);
+
+    // 气泡 0.86 屏宽，整条 `reflections/认知/某篇.md` 会被省略号吃掉一半。
+    // 只断言 chip 里的文字：工具参数那块本来就带完整路径，不该算进来。
+    expect(
+      find.descendant(
+        of: find.byType(InkWell),
+        matching: find.textContaining('reflections/'),
+      ),
+      findsNothing,
+    );
+    expect(find.text('修改 · 某篇'), findsOneWidget);
+  });
+
+  testWidgets('文章名可点，直接打开原文', (tester) async {
+    final controller = AppController();
+    controller.machine.selectSession('s1');
+    controller
+        .machine
+        .runtimeOf('s1')
+        .messages
+        .add(_withProposal('20261206T023512-ab3'));
+    await _pump(tester, controller);
+
+    await tester.tap(find.text('修改 · 某篇'));
+    await tester.pumpAndSettle();
+
+    // 打开的是心得详情页，不是对比弹层。
+    expect(find.byType(ReflectionPage), findsOneWidget);
   });
 
   testWidgets('等待生成时气泡在左、且只有一条助手气泡', (tester) async {
