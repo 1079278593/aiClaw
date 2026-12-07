@@ -51,13 +51,17 @@ export function mapMessage(m: Message): {
   tool_calls?: LLMToolCall[];
   reasoning_content?: string;
 } {
-  const content = stripImagePath(m.content);
+  let content = stripImagePath(m.content);
+  // content 为 null 时，部分兼容网关会把同一条消息上的 tool_calls 丢掉，
+  // 紧跟着的 tool 结果就变成「没有上一条 tool_calls」，整段 400。
+  // 空字符串能留下 tool_calls，语义也是「这条没有正文」。
+  if (content == null && (m.role === "tool" || m.tool_calls?.length)) content = "";
   // reasoning_content 无条件随消息回传（所有 provider 均支持）
   return {
     role: m.role,
     content,
     ...(m.role === "tool" ? { tool_call_id: m.tool_call_id } : {}),
-    ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
+    ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}),
     ...(m.reasoning_content ? { reasoning_content: m.reasoning_content } : {}),
   };
 }

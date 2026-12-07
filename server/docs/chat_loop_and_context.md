@@ -70,13 +70,7 @@ while (toolCallCount < maxToolCalls) {
 
 **不是模型服务商的限制，是本应用自己加的一道闸。** Chat Completions 风格的模型本身不限制你调多少轮工具，但 ReAct 循环没有上限时，模型偶尔会反复读同一个文件停不下来，一次对话就能把额度烧光。所以循环必须有 `while (toolCallCount < maxToolCalls)`。
 
-因为它是一个**用户可感知的成本参数**，现在有三处能看到 / 改到：
-
-| 位置 | 作用 |
-| --- | --- |
-| `GET/PUT /api/settings/account` 的 `maxToolCalls` | App「服务与模型」页有输入框，带一句为什么要有这个限制的说明 |
-| `config.json` 的 `maxToolCalls` | 直接改文件也行，范围 1–200 |
-| App 设置页 | 与 `defaultProvider` / `defaultModel` 在同一屏 |
+这是循环内部的保险丝，默认 10，写在 `config.json` 的 `maxToolCalls`。不放进设置页：调大它解决不了工具消息错位，用户也不该靠改这个数字来修对话。 |
 
 ### 打满上限时会发生什么
 

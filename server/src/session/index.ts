@@ -29,30 +29,39 @@ const DEFAULT_SESSION_TITLE = "New Chat";
  * 只读侧修补、不回写文件：读路径不该悄悄改用户数据。
  */
 export function repairToolCallPairing(messages: Message[]): void {
-  const matched = new Set<string>();
+  // 先把已有的 tool 结果按 id 收起来。它们可能并不紧挨着提出它们的那条
+  // assistant：折叠游标切在半截、落盘顺序错了、或者中间插进了一条用户消息。
+  // 服务商不认「前面某个地方有 tool_calls」，只认「紧挨着的上一条」。
+  // 对不上的就丢掉；缺结果的补一条占位。修完之后，任何一条 tool 的上一条
+  // 都是带着它的 id 的 assistant。
+  const pool = new Map<string, Message>();
   for (const msg of messages) {
-    if (msg.role === "tool" && msg.tool_call_id) matched.add(msg.tool_call_id);
+    if (msg.role === "tool" && msg.tool_call_id && !pool.has(msg.tool_call_id)) {
+      pool.set(msg.tool_call_id, msg);
+    }
   }
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
+  const next: Message[] = [];
+  for (const msg of messages) {
+    if (msg.role === "tool") continue;
+    next.push(msg);
     if (msg.role !== "assistant" || !msg.tool_calls?.length) continue;
-    const missing = msg.tool_calls.filter((tc) => !matched.has(tc.id));
-    if (missing.length === 0) continue;
-    // 插到这组已有 tool 结果的末尾，保持工具结果连续。
-    let insertAt = i + 1;
-    while (insertAt < messages.length && messages[insertAt].role === "tool") insertAt += 1;
-    messages.splice(
-      insertAt,
-      0,
-      ...missing.map((tc) => ({
+    for (const tc of msg.tool_calls) {
+      const existing = pool.get(tc.id);
+      if (existing) {
+        next.push(existing);
+        pool.delete(tc.id);
+        continue;
+      }
+      next.push({
         id: generateId(),
-        role: "tool" as const,
+        role: "tool",
         content: "（这条工具调用当时没有执行完成）",
         timestamp: msg.timestamp,
         tool_call_id: tc.id,
-      })),
-    );
+      });
+    }
   }
+  messages.splice(0, messages.length, ...next);
 }
 
 export function generateId(): string {

@@ -224,6 +224,18 @@ describe("session", () => {
       expect(messages[2].tool_call_id).toBe("c2");
     });
 
+    it("夹在用户消息后面的 tool 会被挪回它的 tool_calls 后面，孤立的 tool 丢掉", () => {
+      const messages: any[] = [
+        assistantWithCalls(["c1"]),
+        { id: "u", role: "user", content: "下一句", timestamp: "2026-01-01T00:00:02.000Z" },
+        toolResult("c1"),
+        { id: "orphan", role: "tool", content: "没人要", timestamp: "2026-01-01T00:00:03.000Z", tool_call_id: "missing" },
+      ];
+      repairToolCallPairing(messages);
+      expect(messages.map((m) => m.role)).toEqual(["assistant", "tool", "user"]);
+      expect(messages[1].tool_call_id).toBe("c1");
+    });
+
     it("配对完整时不动任何消息", () => {
       const messages: any[] = [assistantWithCalls(["c1"]), toolResult("c1")];
       const before = JSON.stringify(messages);

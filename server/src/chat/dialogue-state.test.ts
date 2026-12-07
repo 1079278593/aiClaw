@@ -149,6 +149,16 @@ describe("游标与窗口", () => {
     expect(pendingRange(messages, "不存在的-id", 2)).toBeNull();
   });
 
+  it("游标切在工具调用中间时，开头的 tool 不进窗口", () => {
+    const withTool: Message[] = [
+      msg("a1", "assistant", "去读"),
+      { ...msg("t1", "tool", "文件内容"), tool_call_id: "c1" },
+      msg("u2", "user", "然后呢"),
+    ];
+    const history = historyAfterCursor(withTool, "a1");
+    expect(history.map((message) => message.id)).toEqual(["u2"]);
+  });
+
   it("折叠完成后，游标之前的原文退出窗口", () => {
     const history = historyAfterCursor(messages, "a2");
     expect(history.map((message) => message.id)).toEqual(["u3", "a3", "u4", "a4"]);

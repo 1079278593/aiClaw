@@ -19,7 +19,7 @@ import { createProvider } from "../llm/index.js";
 import type { CompletionOptions, LLMProvider } from "../llm/index.js";
 import { calcCost } from "../llm/cost.js";
 import type { UsageRecord } from "../llm/types.js";
-import { loadSession, saveSession } from "../session/index.js";
+import { loadSession, repairToolCallPairing, saveSession } from "../session/index.js";
 import type { Message } from "../types/index.js";
 import { estimateTokens, extractTextContent, groupByTurn, messageTokens } from "./context-budget.js";
 import {
@@ -438,10 +438,20 @@ export async function trimStubbedToolResults(
   return changed;
 }
 
-/** 只有游标之后的原文才进窗口：把已折叠的消息从历史里摘掉（保留保护区）。 */
+/**
+ * 只有游标之后的原文才进窗口：把已折叠的消息从历史里摘掉（保留保护区）。
+ *
+ * 游标如果落在一轮工具调用的中间（assistant 已折进去、tool 结果还在后面），
+ * 剩下的 tool 没有上一条 tool_calls，人物会话这种长工具链会因此每次都 400。
+ * 开头连续的 tool 直接丢掉：这一轮的结论已经在「当前有效」里。
+ */
 export function historyAfterCursor(messages: Message[], foldedThrough: string | undefined): Message[] {
   if (!foldedThrough) return messages;
   const cursor = messages.findIndex((message) => message.id === foldedThrough);
   if (cursor < 0) return messages;
-  return messages.slice(cursor + 1);
+  let start = cursor + 1;
+  while (start < messages.length && messages[start].role === "tool") start += 1;
+  const rest = messages.slice(start);
+  repairToolCallPairing(rest);
+  return rest;
 }

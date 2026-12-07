@@ -210,8 +210,8 @@ export function assembleContextBudget(input: AssembleInput): AssembleResult {
     });
   }
 
-  // 4. 历史：turn 粒度，从新到旧，整组进或整组丢；装不下就继续尝试更早的组。
-  const turns = groupByTurn(input.history);
+  // 4. 历史：先收成模型该看到的投影（旧工具原文不重放），再按 turn 装填。
+  const turns = groupByTurn(projectHistoryForModel(input.history));
   const keptTurns: Message[][] = [];
   let historyTokens = 0;
   let droppedTurns = 0;
@@ -293,6 +293,40 @@ export function groupByTurn(history: Message[]): Message[][] {
   }
   if (current.length > 0) turns.push(current);
   return turns;
+}
+
+/**
+ * 发给模型的历史投影。磁盘和界面仍保留工具原文；这里只决定窗口里放什么。
+ *
+ * 一轮已经有助手正文之后，工具调用和工具结果都不再重放：正文就是结论，
+ * 文件内容下次用工具重新读。只剩工具、没有正文的一轮，收成一句调用记录，
+ * 不留 `tool` 角色，避免历史里的工具链再触发 400。
+ *
+ * 同一次提问的循环不走这里。那一轮的工具结果在 `extraMessages` 里，必须原样带上。
+ */
+export function projectHistoryForModel(history: Message[]): Message[] {
+  const projected: Message[] = [];
+  for (const turn of groupByTurn(history)) {
+    const toolNames = turn.flatMap((message) => message.tool_calls?.map((call) => call.function.name) ?? []);
+    const hasToolTrace = toolNames.length > 0 || turn.some((message) => message.role === "tool");
+    if (!hasToolTrace) {
+      projected.push(...turn);
+      continue;
+    }
+    const kept = turn.filter((message) => message.role !== "tool" && !message.tool_calls?.length);
+    const hasProse = kept.some((message) => message.role === "assistant" && extractTextContent(message.content).trim());
+    if (!hasProse && toolNames.length > 0) {
+      const anchor = turn.find((message) => message.role === "assistant") ?? turn[0];
+      kept.push({
+        id: `${anchor.id}-tool-note`,
+        role: "assistant",
+        content: `（调用了 ${[...new Set(toolNames)].join("、")}，结果未写入正文）`,
+        timestamp: anchor.timestamp,
+      });
+    }
+    projected.push(...kept);
+  }
+  return projected;
 }
 
 /** 断言：用户消息必在，且没有孤立的 tool 消息。失败直接抛，不静默继续。 */

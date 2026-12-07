@@ -13,6 +13,20 @@ function message(overrides: Partial<Message>): Message {
 }
 
 describe("mapMessage", () => {
+  it("把带 tool_calls 的空正文写成空字符串，避免网关丢掉 tool_calls", () => {
+    const toolCalls = [{ id: "call_0", type: "function" as const, function: { name: "read", arguments: "{}" } }];
+    expect(mapMessage(message({ role: "assistant", content: null, tool_calls: toolCalls }))).toEqual({
+      role: "assistant",
+      content: "",
+      tool_calls: toolCalls,
+    });
+    expect(mapMessage(message({ role: "tool", content: null, tool_call_id: "call_0" }))).toEqual({
+      role: "tool",
+      content: "",
+      tool_call_id: "call_0",
+    });
+  });
+
   it("passes plain string content through unchanged", () => {
     expect(mapMessage(message({ role: "user", content: "hello" }))).toEqual({
       role: "user",

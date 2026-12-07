@@ -7,6 +7,7 @@ import type { Message } from "../types/index.js";
 import {
   ContextBudgetError,
   assembleContextBudget,
+  projectHistoryForModel,
   estimateTokens,
   getCalibrationFactor,
   groupByTurn,
@@ -98,10 +99,27 @@ describe("10. 超预算时用户消息必在，且无孤儿 tool 消息", () => 
       maxTokens: 200,
     });
     const roles = result.messages.map((message) => message.role);
-    // 放不下的老 turn 整组丢弃：不会出现「有 tool_calls 没 tool 结果」的残片。
-    const toolCount = roles.filter((role) => role === "tool").length;
-    expect(toolCount === 0 || toolCount === 1).toBe(true);
-    if (toolCount === 1) expect(roles.includes("assistant")).toBe(true);
+    // 已经写完的一轮不重放工具原文，所以巨大的 tool 结果根本不进窗口。
+    expect(roles).not.toContain("tool");
+    expect(result.messages.some((message) => message.content === "老回答")).toBe(true);
+    expect(result.messages.some((message) => message.content === "新回答")).toBe(true);
+  });
+
+  it("历史投影只留助手正文，工具链不重放", () => {
+    const history: Message[] = [
+      msg("user", "读一下档案"),
+      msg("assistant", "", { tool_calls: [{ id: "c1", type: "function", function: { name: "read", arguments: "{\"path\":\"a.md\"}" } }] }),
+      msg("tool", "档案全文……", { tool_call_id: "c1" }),
+      msg("assistant", "档案里写的是甲。"),
+      msg("user", "再查一次"),
+      msg("assistant", "", { tool_calls: [{ id: "c2", type: "function", function: { name: "grep", arguments: "{}" } }] }),
+      msg("tool", "命中 3 行", { tool_call_id: "c2" }),
+    ];
+    const projected = projectHistoryForModel(history);
+    expect(projected.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(projected[1].content).toBe("档案里写的是甲。");
+    expect(projected[3].content).toBe("（调用了 grep，结果未写入正文）");
+    expect(projected.some((message) => message.role === "tool" || message.tool_calls?.length)).toBe(false);
   });
 
   it("固定内容本身就超窗时明确失败，不静默截断用户消息", () => {
