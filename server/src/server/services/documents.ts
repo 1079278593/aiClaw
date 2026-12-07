@@ -127,6 +127,28 @@ async function readTriliumFile(inputPath: string, config: Config): Promise<{
   return { path: relativePath, title: note.title, ...preview };
 }
 
+/**
+ * 浏览根本身也用 `DocBrowserEntry` 表示：移动端一级列表要和服务端允许的根保持一致，
+ * 并且每行右侧要显示篇数，否则用户点进去之前完全不知道这一根是空的还是满的。
+ *
+ * Trilium 的篇数要递归走 N 次 HTTP，这里不给（`count` 缺省），前端就不画数字。
+ */
+export async function listDocBrowserRoots(config: Config): Promise<DocBrowserEntry[]> {
+  const roots: DocBrowserEntry[] = [];
+  for (const root of DOC_BROWSER_ROOTS) {
+    roots.push({
+      name: root,
+      path: root,
+      kind: "directory",
+      count: await countDocsInDirectory(resolve(getPaths().base, root)),
+    });
+  }
+  if (isTriliumEnabled(config.tools.trilium.enabled, config.tools.trilium.token)) {
+    roots.push({ name: "trilium", path: "trilium", kind: "directory" });
+  }
+  return roots;
+}
+
 export async function listDocBrowserEntries(inputPath: string, config: Config): Promise<{ path: string; entries: DocBrowserEntry[] }> {
   if (isTriliumBrowserPath(inputPath)) {
     return listTriliumEntries(inputPath, config);

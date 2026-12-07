@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Config } from "../../config/index.js";
 import { DEFAULT_CONFIG } from "../../config/schema.js";
-import { listDocBrowserEntries, readDocBrowserFile, writeDocBrowserFile } from "./documents.js";
+import { listDocBrowserEntries, listDocBrowserRoots, readDocBrowserFile, writeDocBrowserFile } from "./documents.js";
 import { readReflection } from "../../reflections/store.js";
 
 let base = "";
@@ -50,6 +50,16 @@ describe("16. 文档浏览器根集合", () => {
     expect(library?.count).toBe(2);
     // distill 是只读的派生物区，可浏览以便人工核对。
     await expect(listDocBrowserEntries("distill", config())).resolves.toBeTruthy();
+  });
+
+  it("一级页的根列表带篇数，且不含 inputs", async () => {
+    const roots = await listDocBrowserRoots(config());
+    expect(roots.map((root) => root.path)).toEqual(["knowledge_base", "distill"]);
+    const library = roots.find((root) => root.path === "knowledge_base");
+    expect(library?.kind).toBe("directory");
+    // 和二级目录同一个口径：递归数正文，跳过 _index.md。
+    expect(library?.count).toBe(2);
+    expect(roots.some((root) => root.path === "inputs")).toBe(false);
   });
 });
 

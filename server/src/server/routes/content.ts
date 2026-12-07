@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import type { RouteHandler } from "../http-types.js";
 import { readJsonBody, sendJson } from "../http-types.js";
 import { listCommands } from "../services/commands.js";
-import { listDocBrowserEntries, readDocBrowserFile, writeDocBrowserFile } from "../services/documents.js";
+import { listDocBrowserEntries, listDocBrowserRoots, readDocBrowserFile, writeDocBrowserFile } from "../services/documents.js";
 import { personIdFromProfilePath, saveProfileDocument, PeopleError } from "../../people/store.js";
 import { getKnowledgeOverview } from "../services/knowledge.js";
 import { IMAGE_MIME_BY_EXT, isImageFile, listAllowedFiles, resolveAllowedImagePath } from "../services/media.js";
@@ -11,6 +11,14 @@ import { IMAGE_MIME_BY_EXT, isImageFile, listAllowedFiles, resolveAllowedImagePa
 export const handleContentRoutes: RouteHandler = async ({ req, res, url, config }) => {
   if (url.pathname === "/api/knowledge" && req.method === "GET") {
     sendJson(res, await getKnowledgeOverview());
+    return true;
+  }
+  if (url.pathname === "/api/documents/roots" && req.method === "GET") {
+    try {
+      sendJson(res, { entries: await listDocBrowserRoots(config) });
+    } catch (error) {
+      sendJson(res, { error: (error as Error).message || "Failed to load roots" }, 400);
+    }
     return true;
   }
   if (url.pathname === "/api/documents/tree" && req.method === "GET") {

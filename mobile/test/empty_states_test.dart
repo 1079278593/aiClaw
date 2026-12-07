@@ -19,12 +19,52 @@ class _EmptyApi extends ApiClient {
     if (uri.path.endsWith('/api/sessions')) return {'sessions': <Object?>[]};
     if (uri.path.endsWith('/api/reflections')) return {'tree': <Object?>[]};
     if (uri.path.endsWith('/api/knowledge')) return {'bases': <Object?>[]};
+    // 浏览根是固定的概念入口，不算「内容」：服务端总会给这几行。
+    if (uri.path.endsWith('/api/documents/roots')) {
+      return {
+        'entries': [
+          {'name': 'knowledge_base', 'path': 'knowledge_base', 'kind': 'directory', 'count': 2},
+          {'name': 'distill', 'path': 'distill', 'kind': 'directory', 'count': 0},
+        ],
+      };
+    }
     return const {};
   }
 
   // 用量两个接口返回的是裸数组，不走 getJson 那条 Map 通道。
   @override
   Future<Object?> getJsonAny(Uri uri, {String token = ''}) async => const <Object?>[];
+}
+
+/// 两层目录：一根 `knowledge_base`（7 篇），里面一个子目录 `库`（3 篇）和一篇正文。
+class _TwoLevelApi extends _EmptyApi {
+  @override
+  Future<Map<String, Object?>> getJson(Uri uri, {String token = ''}) async {
+    if (uri.path.endsWith('/api/documents/roots')) {
+      return {
+        'entries': [
+          {'name': 'knowledge_base', 'path': 'knowledge_base', 'kind': 'directory', 'count': 7},
+          {'name': 'distill', 'path': 'distill', 'kind': 'directory', 'count': 0},
+        ],
+      };
+    }
+    if (uri.path.endsWith('/api/documents/tree')) {
+      final path = uri.queryParameters['path'] ?? '';
+      if (path == 'knowledge_base') {
+        return {
+          'entries': [
+            {'name': '库', 'path': 'knowledge_base/库', 'kind': 'directory', 'count': 3},
+          ],
+        };
+      }
+      return {
+        'entries': [
+          {'name': '笔记.md', 'path': '$path/笔记.md', 'kind': 'file'},
+        ],
+      };
+    }
+    return super.getJson(uri, token: token);
+  }
 }
 
 /// 320 是 iPhone SE 那一档，是最窄的真机宽度。
@@ -77,6 +117,43 @@ void main() {
     expect(find.text('inputs'), findsNothing);
     // 分区页签已删除，页面顶部不再有分段按钮。
     expect(find.byType(SegmentedButton<int>), findsNothing);
+  });
+
+  testWidgets('文档页：点目录是整页 push，不再在同一页里换一层', (tester) async {
+    final api = _TwoLevelApi();
+    final controller = AppController(api: api)
+      ..baseUrl = 'http://example.invalid:3000'
+      ..token = 't';
+    await _pump(tester, DocumentsPage(controller: controller));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 一级：根行右侧就是这一根的篇数。
+    expect(find.text('knowledge_base'), findsOneWidget);
+    expect(find.text('7'), findsOneWidget);
+
+    await tester.tap(find.text('knowledge_base'));
+    await tester.pumpAndSettle();
+
+    // 二级还是完整一页（push 出来的），行尾是子目录自己的篇数。
+    expect(find.byTooltip('Back'), findsOneWidget);
+    expect(find.text('库'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.tap(find.text('库'));
+    await tester.pumpAndSettle();
+
+    // 二级是一个完整的新页面：有顶栏、有返回按钮，上一层的列表已经不在了。
+    expect(find.text('库'), findsWidgets);
+    expect(find.byTooltip('Back'), findsOneWidget);
+    expect(find.text('笔记.md'), findsOneWidget);
+
+    // 返回回到一级。
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('knowledge_base'), findsOneWidget);
+    expect(find.text('文档'), findsOneWidget);
   });
 
   testWidgets('更多页：分组标题、账号卡都在，且不溢出', (tester) async {

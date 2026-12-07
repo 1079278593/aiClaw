@@ -1079,8 +1079,21 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<List<TreeEntry>> loadTree(String path) => _guard(_loadTree(path));
 
+  /// 一级页的根目录列表，带篇数。根是固定的几个概念入口，由服务端给，
+  /// 这样「Trilium 没启用就不列它」这条规则只在服务端写一次。
+  Future<List<TreeEntry>> loadTreeRoots() => _guard(_loadTreeRoots());
+
+  Future<List<TreeEntry>> _loadTreeRoots() async {
+    final payload = await api.getJson(apiUri(baseUrl, '/api/documents/roots'), token: token);
+    return _parseTreeEntries(payload);
+  }
+
   Future<List<TreeEntry>> _loadTree(String path) async {
     final payload = await api.getJson(apiUri(baseUrl, '/api/documents/tree', {'path': path}), token: token);
+    return _parseTreeEntries(payload);
+  }
+
+  List<TreeEntry> _parseTreeEntries(Map<String, Object?> payload) {
     final raw = payload['entries'];
     if (raw is! List) return [];
     return [

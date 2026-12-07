@@ -93,8 +93,9 @@ Dart 模型从第一天包含协议里的可选字段 `images`、`previewPath`�
 
 「文档」栏不再分「知识库 / 目录」两个页签，根部直接列服务端允许的浏览根，和 Web 端左侧文件栏一致。
 
-- 根：`GET /api/documents/tree?path=`。固定为 `knowledge_base`、`distill`，`triliumEnabled` 为 true 时再加 `trilium`。三行各带一句用途（主文档库 / AI 生成的摘要，只读 / Trilium 笔记，只读）。`inputs` 早已移出可浏览根，App 不再列它。
-- 目录：`kind == directory` 继续展开，行尾显示递归统计的正文篇数（`count`，跳过 `_index.md` 这类系统元数据；Trilium 只给直接子节点数），和心得文件夹的数量同一个位置、同一档字号。`kind == file` 打开内容，行尾不带数量。第一层返回上一级就是根部，不再发请求。
+- 根：`GET /api/documents/roots`。服务端固定给 `knowledge_base`、`distill`，`triliumEnabled` 为 true 时再加 `trilium`。每行各带一句用途（主文档库 / AI 生成的摘要，只读 / Trilium 笔记，只读），行尾同样显示这一根下的递归正文篇数。`inputs` 早已移出可浏览根，App 不再列它。Trilium 的篇数要递归走 N 次 HTTP，服务端不给，前端就不画数字。
+- 目录：`GET /api/documents/tree?path=`。`kind == directory` 点击后**push 一个完整的二级页**（`DocumentBrowserPage`，顶栏是本层目录名，左上返回回到上一级），不再在同一页里换一份列表——那样退不出去、也看不出在第几层。行尾显示递归统计的正文篇数（`count`，跳过 `_index.md` 这类系统元数据；Trilium 只给直接子节点数），和心得文件夹的数量同一个位置、同一档字号。
+- 平板分栏的侧栏（`embedded: true`）是例外：侧栏只有一列宽，push 整页会顶掉三栏布局，所以在当前面板里换一层，正文顶部留一行面包屑返回。
 - 一次只打开一篇。`kind == text` 且不在只读根（`distill` / `trilium`）下才可 `PUT` 保存；只读根不显示编辑按钮，避免点了必得 400。`kind == image` 只预览。`kind == unsupported` 只显示返回的短句。字段见 [api_shapes.md](api_shapes.md) 第 6 节。
 - 内容接口返回 404 时关闭该篇，提示「文件不存在或已被删除」。不把文件系统错误原文铺满屏幕。
 - 不做多标签，不做源文件行号映射。

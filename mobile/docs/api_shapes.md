@@ -157,6 +157,8 @@ PUT 里密钥字段省略表示不修改，空字符串表示清除。`trilium.t
 
 `GET /api/commands?q=` 返回 `{ commands: [{ name, prompt }] }`。插入输入框的是 `name`。`prompt` 不插入。
 
+`GET /api/documents/roots` 返回 `{ entries: [{ name, path, kind, count? }] }`：一级列表要的浏览根。固定 `knowledge_base`、`distill`，`triliumEnabled` 时再带 `trilium`。带递归正文篇数 `count`（Trilium 不给，缺省表示不显示数字）。
+
 `GET /api/documents/tree?path=` 返回 `{ path, entries: [{ name, path, kind, count? }] }`。`kind` 为 `directory` 或 `file`。目录继续请求树，文件打开内容。可浏览的根是 `knowledge_base`、`distill`，以及 `triliumEnabled` 时的 `trilium`；`inputs` 等其它路径一律 400（`Document path not allowed`）。目录条目带递归正文篇数 `count`。
 
 `GET /api/documents/content?path=` 返回 `{ path, title?, content, supported, kind }`。`kind` 为：
