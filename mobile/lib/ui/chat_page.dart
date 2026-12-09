@@ -485,14 +485,14 @@ class _ChatPageState extends State<ChatPage> {
                                       return _MessageTile(
                                         controller: widget.controller,
                                         message: message,
-                                        // 只有最后一条助手气泡、整轮还在生成、
-                                        // 且它一个字都还没吐出来时才算「等待第一段」。
+                                        // 只剩「正文还没开始写」这一个条件：模型常常先吐几秒
+                                        // 思考内容，那时正文仍然是空的，占位不能因此撤掉。
+                                        // 以前把「有推理/有工具」也算成已经开写，占位就闪一下
+                                        // 消失，然后静等正文——这正是「显示不到 1 秒」的来源。
                                         waiting: streaming &&
                                             isLast &&
                                             message.role == 'assistant' &&
-                                            message.text.isEmpty &&
-                                            message.reasoning.isEmpty &&
-                                            message.tools.isEmpty,
+                                            message.text.isEmpty,
                                         onRestart: () => _truncate(message),
                                         // 「重新生成」只挂在最后一条回答上：服务端会
                                         // 从这一条起删掉后面全部内容，对中间那些点一下
@@ -1743,7 +1743,8 @@ class _MessageTileState extends State<_MessageTile> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final muted = AiTokens.of(context).muted;
-    // 占位期间一律按「还没有内容」处理：正文、推理、工具都先不画。
+    // 占位期间只压住**正文**：推理和工具是这一轮的进度，照常显示。
+    // 全部压掉会让「显示过程」关着的人看到整条气泡消失。
     final message = widget.message;
     final waiting = _holdingPlaceholder || widget.waiting;
 
@@ -1755,8 +1756,8 @@ class _MessageTileState extends State<_MessageTile> {
     // 「对话泡泡」图标，其实是被撑出来的空壳。没有内容就整条不画，
     // 列表间距由外层 `separatorBuilder` 之外的气泡 `margin` 承担也没关系。
     // 占位还在压着时，内容一律当作「还没有」，等下限期满再一次性铺开。
-    final hasReasoning = !waiting && showProcess && message.reasoning.isNotEmpty;
-    final hasTools = !waiting && showProcess && message.tools.isNotEmpty;
+    final hasReasoning = showProcess && message.reasoning.isNotEmpty;
+    final hasTools = showProcess && message.tools.isNotEmpty;
     // 动作先算：它不受「显示过程」开关影响。
     // 一轮如果只有工具没有正文，关掉过程后气泡就空了；可动作还挂在上面，
     // 跟着气泡一起不画，就成了「提案在，入口没了」。有动作为由保留气泡。
@@ -2019,15 +2020,44 @@ class _PendingApplyButtonState extends State<PendingApplyButton> {
   }
 }
 
-class _ChatImage extends StatelessWidget {
+/// 气泡里的一张图片。
+///
+/// 用 `StatefulWidget` + 只取一次字节：`build` 里直接 `getBytes(...)` 会在每次
+/// 重建时发一次新请求（流式生成的每个 chunk 都会重建整棵列表），于是图片
+/// 一帧有空、一帧没有，看起来就是在闪。字节存进 state，之后只画同一份。
+class _ChatImage extends StatefulWidget {
   const _ChatImage({required this.controller, required this.image});
   final AppController controller;
   final ChatImage image;
 
   @override
+  State<_ChatImage> createState() => _ChatImageState();
+}
+
+class _ChatImageState extends State<_ChatImage> {
+  /// data: URL 解出来的字节。解码一次就够，也避免每个 chunk 都 base64 一遍。
+  late final Uint8List? _inlineBytes =
+      widget.image.url.startsWith('data:') ? _decodeDataUrl(widget.image.url) : null;
+
+  Future<Uint8List>? _remote;
+
+  @override
+  void initState() {
+    super.initState();
+    final path = widget.image.path;
+    if (!widget.image.inline && path != null && path.isNotEmpty) {
+      _remote = widget.controller.api.getBytes(
+        apiUri(widget.controller.baseUrl, '/api/image', {'path': path}),
+        token: widget.controller.token,
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final image = widget.image;
     if (image.inline && image.url.startsWith('data:')) {
-      final bytes = _decodeDataUrl(image.url);
+      final bytes = _inlineBytes;
       if (bytes == null) return const Text('图片');
       return Image.memory(bytes, height: 180, fit: BoxFit.contain);
     }
@@ -2035,12 +2065,10 @@ class _ChatImage extends StatelessWidget {
       return Image.network(image.url, height: 180, fit: BoxFit.contain);
     }
     final path = image.path;
-    if (path == null || path.isEmpty) return const Text('图片');
+    final remote = _remote;
+    if (path == null || path.isEmpty || remote == null) return const Text('图片');
     return FutureBuilder<Uint8List>(
-      future: controller.api.getBytes(
-        apiUri(controller.baseUrl, '/api/image', {'path': path}),
-        token: controller.token,
-      ),
+      future: remote,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
           return Image.memory(snapshot.data!, height: 180, fit: BoxFit.contain);

@@ -192,4 +192,20 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('只有推理、正文还没开始时，占位仍在', (tester) async {
+    final controller = AppController();
+    controller.machine.selectSession('s1');
+    final runtime = controller.machine.runtimeOf('s1');
+    runtime.messages.add(DisplayMessage(id: 'u1', role: 'user', text: '帮我改一下那篇'));
+    runtime.messages.add(
+      DisplayMessage(id: 'run-1', role: 'assistant', runId: 'run-1', reasoning: '先看看原文'),
+    );
+    runtime.isStreaming = true;
+    await _pump(tester, controller);
+
+    // 推理已经在流，但正文还是空的：这仍是「等待第一段正文」。
+    // 以前把「有推理」算成已经开写，占位会闪一下就消失，然后静等好几秒。
+    expect(find.text('正在生成'), findsOneWidget);
+  });
 }
