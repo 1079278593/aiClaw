@@ -646,7 +646,10 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
   }) {
     final modelChoice = active.findModel(provider, model);
     List<Map<String, String>>? images;
-    if (!organize && draftImages.isNotEmpty) {
+    // 图片以气泡上已经显示的那一份为准：手打和语音都要发同一份。
+    // 直接读 `draftImages` 的话，语音这条走的是「先建气泡、识别完再发」，
+    // 中途草稿被清掉，气泡上有图、请求里却没有。
+    if (!organize && bubble.images.isNotEmpty) {
       if (modelChoice?.vision != true) {
         machine.runtimeOf(sessionId).messages.remove(bubble);
         machine.runtimeOf(sessionId).errorMessage = '当前模型不支持图片，请切换到视觉模型后再发送';
@@ -654,7 +657,7 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
         return false;
       }
       images = [
-        for (final image in draftImages) {'url': image.url, if (image.path != null) 'path': image.path!},
+        for (final image in bubble.images) {'url': image.url, if (image.path != null) 'path': image.path!},
       ];
     }
     final preview = person != null ? person.previewPath : (attachDocument ? openDocument?.path : null);
@@ -735,10 +738,17 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       return null;
     }
+    // 草稿里的图片要跟着语音这条一起发：用户先选图再按住说话，
+    // 手打会带上图、语音却不带，同一条消息两种结果。这里在创建气泡时就
+    // 把图放进去，气泡上立刻能看到，发送也走同一份。
+    final images = [
+      for (final image in draftImages) ChatImage(url: image.url, path: image.path),
+    ];
     final message = DisplayMessage(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}',
       role: 'user',
       transcribing: true,
+      images: images,
     );
     machine.runtimeOf(sessionId).messages.add(message);
     notifyListeners();

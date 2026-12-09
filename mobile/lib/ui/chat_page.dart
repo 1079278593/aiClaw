@@ -601,12 +601,7 @@ class _ChatPageState extends State<ChatPage> {
                                       padding: const EdgeInsets.only(right: AiSpace.s1),
                                       child: Stack(
                                         children: [
-                                          Image.memory(
-                                            _bytesOf(image.url),
-                                            width: 64,
-                                            height: 64,
-                                            fit: BoxFit.cover,
-                                          ),
+                                          _DraftThumb(url: image.url),
                                           Positioned(
                                             right: 0,
                                             top: 0,
@@ -2093,7 +2088,42 @@ Uint8List? _decodeDataUrl(String url) {
   }
 }
 
-Uint8List _bytesOf(String url) => _decodeDataUrl(url) ?? Uint8List(0);
+/// 输入框上方的草稿缩略图。
+///
+/// 录音时页面每 200ms 重绘一次（走秒计时），缩略图如果每次都在 `build` 里
+/// 解 base64，就会一帧有图一帧没有，看起来在闪。字节解码一次留在 state 里。
+class _DraftThumb extends StatefulWidget {
+  const _DraftThumb({required this.url});
+
+  final String url;
+
+  @override
+  State<_DraftThumb> createState() => _DraftThumbState();
+}
+
+class _DraftThumbState extends State<_DraftThumb> {
+  late final Uint8List? _bytes = _decodeDataUrl(widget.url);
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes == null) {
+      return const SizedBox(
+        width: 64,
+        height: 64,
+        child: Center(child: AiLoading()),
+      );
+    }
+    return Image.memory(
+      bytes,
+      width: 64,
+      height: 64,
+      fit: BoxFit.cover,
+      // 解码结果留在 Flutter 的缓存里就够了，不做动画：反复淡入淡出也是闪。
+      gaplessPlayback: true,
+    );
+  }
+}
 
 class _Banner extends StatelessWidget {
   const _Banner({required this.text, required this.onClose});
