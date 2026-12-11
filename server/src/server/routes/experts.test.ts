@@ -105,8 +105,10 @@ describe("POST /api/experts", () => {
     expect(status).toBe(201);
     const rules = await readFile(path.join(base, "knowledge_base", "理财", "rules.md"), "utf-8");
     const index = await readFile(path.join(base, "knowledge_base", "理财", "index.md"), "utf-8");
-    // 首段固定：不写清何时读文件，模型会拿目录那一行直接回答。
-    expect(rules).toContain("先按下面的目录用 read 打开对应文件");
+    // 四段立场在前，读文件在文末：勾选要改的是怎么看、怎么答。
+    expect(rules).toContain("## 身份");
+    expect(rules).toContain("## 回答形状");
+    expect(rules).toContain("再按目录用 read 打开对应文件");
     expect(index).toContain("| 文件 | 说明 |");
     // 不预置文章行：自动补行会冲掉人写的那一句话。
     expect(index.trim().split("\n").filter((line) => line.startsWith("|") && !line.includes("---"))).toHaveLength(1);

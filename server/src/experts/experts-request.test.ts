@@ -11,6 +11,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../types/index.js";
 import { getPaths, ensureDirectories } from "../config/paths.js";
+import { PERSON_EXPERT_TASK } from "./index.js";
 import { saveSession, createSession } from "../session/index.js";
 
 let dir = "";
@@ -108,6 +109,24 @@ describe("领域块进请求", () => {
     // 换一条会话不跟着走。
     expect(systemText(captured[1])).not.toContain("先澄清情绪");
     expect(systemText(captured[1])).not.toContain("<专家");
+    // 普通聊天不带「帮用户回复这个人」。
+    expect(systemText(captured[0])).not.toContain(PERSON_EXPERT_TASK);
+  });
+
+  it("人物会话勾了领域时，块末尾是帮用户回这个人", async () => {
+    const { chatStream } = await import("../chat/index.js");
+    await writeDomain("情感", "先看字面背后想要什么。");
+
+    const session = await createSession("人物", dir, "personA");
+    session.experts = ["情感"];
+    await saveSession(session, dir);
+
+    for await (const _chunk of chatStream(session.id, "他回了句随便", config as never, { provider: "zai", model: "glm-4.5-air" })) {
+      // 消费完即可
+    }
+
+    expect(systemText(captured[0])).toContain("先看字面背后想要什么。");
+    expect(systemText(captured[0])).toContain(PERSON_EXPERT_TASK);
   });
 
   it("整理调用不带领域块（同一模型同一规矩，整理只写简报）", async () => {

@@ -97,13 +97,36 @@ export async function listExpertDomains(userDataDir?: string): Promise<Array<{ i
  * `rules.md` 的首段。这句不是客套：不写清何时去读文件，模型会拿目录那一行直接
  * 回答，勾选就只剩「语气」没有「事实」（plan_experts §2）。
  */
-export const EXPERT_RULES_TEMPLATE = `涉及具体数字、原话、步骤或这个领域里已经写过的结论时，先按下面的目录用 read 打开对应文件，再回答。目录里的一句话不是正文。
+/**
+ * 新建领域时的 `rules.md`。
+ *
+ * 勾选要改变的是「怎么看、怎么答」，不是先把模型支去读文件。
+ * 四段都写满才算一份立场；括号里是例子，建好后改成这个领域自己的话。
+ * 读文章放在最后：只用到已写过的话术或结论时才去 read。
+ */
+export const EXPERT_RULES_TEMPLATE = `## 身份
+（这个领域里你是谁。例如情感：见过很多关系，懂试探、拉扯、台阶和没说出口的需求。不是心理医生，也不代替用户做决定。）
 
-## 立场
+## 先看什么
+（看一句对话时先拆什么。例如：字面、语气、对方想要什么、在躲什么、处在关系的哪一步。没有原话依据就写不确定，不编对方的动机。）
 
-（在这里写这个领域的立场。例如情感：先澄清情绪，不急着给建议。）
+## 回答形状
+（回答长什么样。例如：这句背后可能是什么；这样回会怎样；两到三个可发出去的回法，标出风险；不要回的那种。要句子，不要写文章。）
 
+## 禁止
+（明确不许的回法。例如：空洞安慰、说教、道德审判、没有依据就断言对方的感情。）
+
+用到这个领域里已经写过的话术或结论时，再按目录用 read 打开对应文件。目录里的一句话不是正文。
 `;
+
+/**
+ * 人物会话勾了领域时，加在领域块后面的一句。
+ *
+ * 领域立场对所有勾选会话都一样。人物会话多出来的是任务：
+ * 帮用户回这一个具体的人，而不是上一段与这个人无关的课。
+ */
+export const PERSON_EXPERT_TASK =
+  "这一轮是在帮用户回复这一个具体的人。先看这个人的原文和档案，再用上面的领域立场。按立场里的「回答形状」来写，不要改成与这个人无关的泛泛建议。";
 
 /** 新建领域时的空目录表。只有表头，不预置行——自动补行会冲掉人写的那一句话。 */
 export const EXPERT_INDEX_TEMPLATE = `# 目录
@@ -218,7 +241,7 @@ export function formatExpertDomain(domain: ExpertDomain): string {
   const lines: string[] = [];
   lines.push(`<专家 领域="${domain.id}">`);
   lines.push(
-    `文章都在 knowledge_base/${domain.id}/ 下。用 read 时路径写成 knowledge_base/${domain.id}/<文件名>，不要用目录里的相对链接。`,
+    `文章在 knowledge_base/${domain.id}/。只有用到具体话术或已写过的结论时才 read，路径写成 knowledge_base/${domain.id}/<文件名>，不要用目录里的相对链接。平时按下面的立场回答。`,
   );
   lines.push("");
   lines.push(domain.rules);
