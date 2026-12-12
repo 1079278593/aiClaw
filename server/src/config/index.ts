@@ -85,7 +85,16 @@ function deepMerge(target: Record<string, unknown>, source: Record<string, unkno
 
 // ---- template sync ----
 
-async function copyTemplates(paths: ReturnType<typeof getPaths>): Promise<void> {
+/**
+ * 把 `templates/` 同步进数据目录。
+ *
+ * 导出是给多租户补装用的：`copyTemplates` 原本只从 `initConfig` 调，而
+ * 请求路径只走 `loadConfigWithoutApiKey`、后台只走 `ensureDirectories`，
+ * 于是非 default 租户的模板永远停在「建号那一刻」——新版本新增的
+ * `knowledge_base/情感/` 这类文件在它们那里根本不会出现。`once` 策略是幂等的，
+ * 已存在的文件一律跳过，重复调用安全。
+ */
+export async function copyTemplates(paths: ReturnType<typeof getPaths>): Promise<void> {
   const installed = await loadInstalledTemplates(paths.installedTemplatesFile);
   let installedChanged = false;
 

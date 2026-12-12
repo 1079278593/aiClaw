@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Config, ProviderName } from "../config/index.js";
+import { resolveFsPolicy, type Config, type ProviderName } from "../config/index.js";
 import { chatStream } from "../chat/index.js";
 import type { ContextBudgetReport } from "../chat/context-budget.js";
 import type { TokenSpeedSnapshot } from "../chat/speed.js";
@@ -15,6 +15,7 @@ import { appendUsageRecord } from "./services/usage-store.js";
 import { buildPersonContextSuffix, personIdFromThreadPath } from "../people/context.js";
 import { buildMentionLines, type MentionContext } from "../people/mention.js";
 import { createGetPersonSummaryTool } from "../people/summary.js";
+import { createGetPeopleOverviewTool } from "../people/overview.js";
 import { ORGANIZE_USER_TEXT, applyOrganizeResult, buildOrganizeMaterials, splitOrganizeReply, visibleBeforeMarker } from "../people/organize.js";
 import { markManualOrganize, scheduleAutoOrganize } from "../people/auto-organize.js";
 import { recordPersonInput } from "../people/input.js";
@@ -24,6 +25,24 @@ import { autoTitleSession } from "../session/auto-title.js";
 import { classifyToolRisk, needsConfirmation, sessionGrantKey } from "../tools/risk.js";
 
 const WRITE_PERMISSION_TOOLS = new Set(["write", "edit", "delete", "move", "web_search", "web_fetch"]);
+
+/**
+ * 按会话类型决定这一轮额外注册哪个只读工具。
+ *
+ * 人物会话给 `get_person_summary`（查这个人口中提到的别人）；
+ * 其它会话给 `get_people_overview`（跨人物比较、找待回复）。
+ *
+ * 抽成一个函数是为了让「发送」和「重新生成」两条路径注册同一套工具：
+ * 之前重新生成只给全局会话挂了 overview，人物会话重生成时连 summary 都没有，
+ * 模型想回头再查一次提到的人会直接失败。
+ */
+export function extraToolsForSession(personId: string | undefined, config: Config) {
+  return [
+    personId
+      ? createGetPersonSummaryTool()
+      : createGetPeopleOverviewTool(resolveFsPolicy(config.fs)),
+  ];
+}
 
 /** 旧的粗粒度判定（保留给测试与旧调用点）。新逻辑用 `classifyToolRisk`。 */
 export function requiresToolPermission(client: Pick<Client, "writePermOpen">, toolName: string): boolean {
@@ -239,8 +258,8 @@ export async function processChatMessage(options: {
       signal: controller.signal,
       omitTools: organizing,
       organizing,
-      ...(personId && !organizing
-        ? { extraTools: [createGetPersonSummaryTool()] }
+      ...(!organizing
+        ? { extraTools: extraToolsForSession(personId, config) }
         : {}),
       onToolCall: (name, input, callId) => sendChatEvent({ type: "toolCall", name, input, callId }),
       onToolResult: (name, resultContent, isError, callId) => sendChatEvent({ type: "toolResult", name, content: resultContent, isError, callId }),
@@ -433,6 +452,9 @@ export async function regenerateMessage(options: {
       thinkingEffort,
       userMessageId: prompt.id,
       reuseUserMessage: true,
+      // 与「发送」用同一套：重新生成时模型可能要再查一次提到的人或人物近况。
+      // 原来这里只给全局会话挂了 overview，人物会话重生成连 summary 都没有。
+      extraTools: extraToolsForSession(prepared.session.personId, config),
       signal: controller.signal,
       onToolCall: (name, input, callId) => sendChatEvent({ type: "toolCall", name, input, callId }),
       onToolResult: (name, content, isError, callId) =>

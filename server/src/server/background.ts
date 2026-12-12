@@ -5,12 +5,12 @@
 
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { getInstallRoot, getPaths, ensureDirectories } from "../config/paths.js";
+import { getInstallRoot, getPaths, ensureDirectories, pathExists } from "../config/paths.js";
 import type { getLogger } from "../logger/index.js";
 import { sweepPendingTtl } from "../pending/ttl.js";
 import { sweepArchiveTtl } from "../pending/archive-ttl.js";
 import { autoRefreshStaleDistill } from "../distill/generate.js";
-import type { Config } from "../config/index.js";
+import { copyTemplates, type Config } from "../config/index.js";
 import {
   createIndexWatcherManager,
   hasIndexRoots,
@@ -139,6 +139,32 @@ export function startBackgroundTasks(logger: Logger, config?: Config): () => voi
 }
 
 /**
+ * 给单个租户目录做「升级补建」。
+ *
+ * 两件事，缺一不可：
+ *
+ * 1. `ensureDirectories` 补目录。之前只有 default 租户会在 `start` 里跑
+ *    `initConfig`，其它租户停留在「建号那一刻」的版本：新版本新增的
+ *    reflections/、people/、distill/、pending/ 永远补不上，于是索引监听报
+ *    WARN、心得页空白。
+ *
+ * 2. `copyTemplates` 补**文件**。目录对了还不够：`templates/` 里新增的
+ *    `knowledge_base/情感/rules.md` 只有 `initConfig` 会写，而它只在建号
+ *    那一刻跑过一次。`once` 策略幂等（已存在的文件跳过、`trackInstalled`
+ *    记过的也跳过），重复调用安全，所以每次扫描调一遍。
+ *
+ * 但第 2 步只对**已初始化**的目录做：没有 config.json 说明这不是一个租户，
+ * 而是一份别处（测试目录、安装根旧布局）的普通数据目录。往那里铺模板会凭空
+ * 造出 config.json 和示例知识库，直接改变 `/api/knowledge` 的结果——这个坑
+ * 是实际踩到的，`server/index.test.ts` 的 knowledge 用例替我们抓住了。
+ */
+export async function bootstrapTenant(dir: string): Promise<void> {
+  const paths = getPaths(dir);
+  await ensureDirectories(paths);
+  if (await pathExists(paths.config)) await copyTemplates(paths);
+}
+
+/**
  * 为每个已有 tenant 起索引监听，并跟随新出现的 tenant。
  *
  * 首次扫描与后续补扫共用一个函数：tenants/ 下出现新目录时，
@@ -157,13 +183,7 @@ function startIndexWatchersForTenants(logger: Logger): IndexWatcherManager {
     }
     for (const dir of tenantDirs) {
       try {
-        // 升级补建：`ensureDirectories` 是幂等的，已存在的目录与内容一律不动。
-        //
-        // 之前只有 default 租户会在 `start` 里跑 `initConfig`，其它租户的目录
-        // 停留在「建号那一刻」的版本：新版本新增的 reflections/、people/、
-        // distill/、pending/ 永远不会补上，于是索引监听报 WARN、心得页空白。
-        // 放在这里（而不是启动时一次性）可以顺带覆盖 24h 内新出现的租户。
-        await ensureDirectories(getPaths(dir));
+        await bootstrapTenant(dir);
       } catch (error) {
         logger.warn(`tenant bootstrap failed for ${dir}: ${(error as Error).message}`);
         continue;

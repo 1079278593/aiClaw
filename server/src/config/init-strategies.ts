@@ -37,6 +37,8 @@ export const FILE_STRATEGIES: Record<string, StrategyEntry> = {
   'knowledge_base/instructions.md':        { strategy: 'once' },
   'knowledge_base/示例/index.md':            { strategy: 'once', trackInstalled: true },
   'knowledge_base/示例/寄生机器的悖论.md':    { strategy: 'once', trackInstalled: true },
+  'knowledge_base/情感/rules.md':              { strategy: 'once', trackInstalled: true },
+  'knowledge_base/情感/index.md':              { strategy: 'once', trackInstalled: true },
 };
 
 /**

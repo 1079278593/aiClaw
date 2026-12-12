@@ -11,7 +11,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "../types/index.js";
 import { getPaths, ensureDirectories } from "../config/paths.js";
-import { PERSON_EXPERT_TASK } from "./index.js";
+import { GLOBAL_EXPERT_TASK, PERSON_EXPERT_TASK } from "./index.js";
 import { saveSession, createSession } from "../session/index.js";
 
 let dir = "";
@@ -97,15 +97,19 @@ describe("领域块进请求", () => {
     await saveSession(picked, dir);
     const plain = await createSession("没勾", dir);
 
-    for await (const _chunk of chatStream(picked.id, "我很难过", config as never, { provider: "zai", model: "glm-4.5-air" })) {
-      // 消费完即可
+    let blocks: string[] = [];
+    for await (const chunk of chatStream(picked.id, "我很难过", config as never, { provider: "zai", model: "glm-4.5-air" })) {
+      if (chunk.budget) blocks = chunk.budget.blocks.map(block => block.name);
     }
     for await (const _chunk of chatStream(plain.id, "我很难过", config as never, { provider: "zai", model: "glm-4.5-air" })) {
       // 消费完即可
     }
 
+    expect(blocks).toContain("experts");
+    expect(blocks).not.toContain("dialogueState");
     expect(systemText(captured[0])).toContain("先澄清情绪，不急着给建议。");
     expect(systemText(captured[0])).toContain('<专家 领域="情感">');
+    expect(systemText(captured[0])).toContain(GLOBAL_EXPERT_TASK);
     // 换一条会话不跟着走。
     expect(systemText(captured[1])).not.toContain("先澄清情绪");
     expect(systemText(captured[1])).not.toContain("<专家");

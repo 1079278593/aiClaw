@@ -39,7 +39,7 @@ import { foldDialogueState, historyAfterCursor } from "./dialogue-fold.js";
 import { buildDistillMapInjection } from "../distill/inject.js";
 import { markInjected } from "../memory/store.js";
 import { loadAppState } from "../app-state/index.js";
-import { EXPERTS_TOKEN_MAX, PERSON_EXPERT_TASK, buildExpertsBlock } from "../experts/index.js";
+import { EXPERTS_TOKEN_MAX, GLOBAL_EXPERT_TASK, PERSON_EXPERT_TASK, buildExpertsBlock } from "../experts/index.js";
 import type { ExpertsBlock } from "../experts/index.js";
 
 export { MEMORY_TOKEN_MAX };
@@ -333,7 +333,7 @@ export async function loadExpertsForInjection(
   if (!ids?.length) return null;
   const block = await buildExpertsBlock(ids, { userDataDir: options.userDataDir }).catch(() => null);
   if (!block?.text) return null;
-  if (!session?.personId) return block;
+  if (!session?.personId) return { ...block, text: `${block.text}\n\n${GLOBAL_EXPERT_TASK}` };
   return { ...block, text: `${block.text}\n\n${PERSON_EXPERT_TASK}` };
 }
 
@@ -375,8 +375,8 @@ function buildBudgetMessages(input: BudgetBuildInput): { messages: Message[]; re
       input.rootIndex,
       input.memoryText,
       input.distillMap,
-      input.expertsText,
       input.dialogueState,
+      input.expertsText,
     ),
     contextMaxTokens: input.config.contextMaxTokens,
     modelContextWindow: modelConfig?.contextWindow,

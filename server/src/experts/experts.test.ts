@@ -12,12 +12,16 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { initConfig } from "../config/index.js";
 import { estimateTokens } from "../chat/context-budget.js";
 import { buildSystemBlocks } from "../chat/index.js";
 import {
   EXPERTS_MAX,
   EXPERTS_TOKEN_MAX,
   EXPERT_INDEX_TOKEN_MAX,
+  GLOBAL_EXPERT_TASK,
+  listExpertDomains,
+  PERSON_EXPERT_TASK,
   buildExpertsBlock,
   isValidExpertId,
   normalizeExpertIds,
@@ -57,6 +61,38 @@ describe("isValidExpertId", () => {
     }
     expect(isValidExpertId(undefined)).toBe(false);
     expect(isValidExpertId(42)).toBe(false);
+  });
+});
+
+describe("情感领域模板", () => {
+  it("初始化后可以选择，人物任务和完整规则、目录一起放得进预算", async () => {
+    await initConfig(base);
+    expect(await listExpertDomains(base)).toContainEqual({ id: "情感", hasIndex: true });
+    const block = await buildExpertsBlock(["情感"], { userDataDir: base });
+    expect(block.domains.map(domain => domain.id)).toEqual(["情感"]);
+    expect(block.domains[0].indexDropped).toBeFalsy();
+    expect(estimateTokens(block.text + "\n\n" + PERSON_EXPERT_TASK)).toBeLessThanOrEqual(EXPERTS_TOKEN_MAX);
+    expect(block.text).toContain("可以根据行为推断对方可能的想法");
+    expect(block.text).toContain("可以分析现实中的试探、拉扯、策略性表达、施压和操控");
+    expect(block.text).toContain("不把它包装成可靠的关系策略");
+    expect(estimateTokens(block.text + "\n\n" + GLOBAL_EXPERT_TASK)).toBeLessThanOrEqual(EXPERTS_TOKEN_MAX);
+  });
+});
+
+describe("领域与对话状态的装配顺序", () => {
+  it("不会把领域规则放进对话状态槽位", () => {
+    const blocks = buildSystemBlocks(
+      "系统规矩",
+      null,
+      null,
+      null,
+      "已经确认的对话状态",
+      "<专家 领域=\"情感\">领域规则</专家>",
+    );
+
+    expect(blocks.map((block) => block.name)).toEqual(["experts", "dialogueState", "policy"]);
+    expect(blocks[0]?.text).toContain("领域规则");
+    expect(blocks[1]?.text).toContain("对话状态");
   });
 });
 
